@@ -228,19 +228,36 @@ function openSqliteFallback(customPath = null) {
   if (dbPath !== ':memory:') {
     const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    console.log(`[Senjuku Nihongo] SQLite fallback DB: ${dbPath}`);
+
+    // Optional first-boot seed: copy bundled snapshot (DB_SEED_PATH) into empty persistent volume (e.g. GCS FUSE mount)
+    const seedPathRaw = (process.env.DB_SEED_PATH || '').trim();
+    if (seedPathRaw && !fs.existsSync(dbPath)) {
+      const resolvedSeed = path.resolve(APP_ROOT, seedPathRaw);
+      if (fs.existsSync(resolvedSeed)) {
+        fs.copyFileSync(resolvedSeed, dbPath);
+        console.log(`[Senjuku Nihongo] Seeded persistent SQLite DB from ${resolvedSeed} -> ${dbPath}`);
+      }
+    }
+    console.log(`[Senjuku Nihongo] SQLite DB: ${dbPath}`);
   }
 
   const sqliteDb = new DatabaseSync(dbPath);
+  // Allow SQLITE_JOURNAL_MODE=DELETE for GCS FUSE mounts (WAL requires POSIX shared-memory mmap which GCS FUSE does not support)
+  const rawJournal = String(process.env.SQLITE_JOURNAL_MODE || 'WAL').trim().toUpperCase();
+  const journalMode = ['WAL', 'DELETE', 'TRUNCATE', 'PERSIST', 'MEMORY'].includes(rawJournal) ? rawJournal : 'WAL';
+  const isNetworkFsMode = journalMode !== 'WAL';
+
   try {
-    sqliteDb.exec('PRAGMA journal_mode = WAL;');
-    sqliteDb.exec('PRAGMA synchronous = NORMAL;');
+    sqliteDb.exec(`PRAGMA journal_mode = ${journalMode};`);
+    sqliteDb.exec(`PRAGMA synchronous = ${isNetworkFsMode ? 'FULL' : 'NORMAL'};`);
     sqliteDb.exec('PRAGMA foreign_keys = ON;');
     sqliteDb.exec('PRAGMA temp_store = MEMORY;');
     sqliteDb.exec('PRAGMA cache_size = -16000;');
-    sqliteDb.exec('PRAGMA mmap_size = 134217728;');
-    sqliteDb.exec('PRAGMA busy_timeout = 5000;');
-  } catch {}
+    sqliteDb.exec(`PRAGMA mmap_size = ${isNetworkFsMode ? 0 : 134217728};`);
+    sqliteDb.exec(`PRAGMA busy_timeout = ${isNetworkFsMode ? 10000 : 5000};`);
+  } catch (e) {
+    console.warn('[Senjuku Nihongo] SQLite PRAGMA notice:', e.message);
+  }
 
   sqliteDb.exec(`
     CREATE TABLE IF NOT EXISTS users (

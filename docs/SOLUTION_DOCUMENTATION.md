@@ -550,15 +550,29 @@ On first startup with a fresh SQLite database (zero existing `admin` users), `se
 
 ---
 
-### Option A: Deploy to Google Cloud Run (Recommended — Litestream + GCS)
+### Option A: Deploy to Google Cloud Run (GCS FUSE Volume Mount or Litestream)
 
-Because Cloud Run containers are ephemeral, **Litestream** continuously replicates the local SQLite WAL file to a Google Cloud Storage (GCS) bucket and restores it automatically on cold start. Setting `--max-instances 1` avoids SQLite multi-writer locks while `--concurrency 80` serves hundreds of concurrent learners.
+Cloud Run containers have ephemeral local disks, so SQLite data must be persisted to **Google Cloud Storage (GCS)** (or external **MariaDB / Cloud SQL** if scaling beyond 1 instance).
 
-#### 1. Create a GCS Bucket for SQLite Replication
+#### Key Cloud Run & SQLite Persistence Nuances
+1. **Single Writer (`--max-instances=1`) & Memory (`--memory=1Gi`)**: Always pin `--max-instances=1` when using SQLite on GCS FUSE so two containers never write to the same database file concurrently. Allocate `--memory=1Gi` for smooth Node.js + SQLite caching + Neural TTS handling.
+2. **GCS FUSE Journal Mode (`SQLITE_JOURNAL_MODE=DELETE`)**: SQLite's default `WAL` mode requires POSIX shared-memory (`mmap` / `-shm`) locking, which **Cloud Run GCS FUSE volume mounts do not support** (`SQLITE_IOERR`). Setting `SQLITE_JOURNAL_MODE=DELETE` automatically configures `server/db.js` for GCS FUSE (`PRAGMA journal_mode = DELETE`, `PRAGMA mmap_size = 0`, `PRAGMA synchronous = FULL`, `PRAGMA busy_timeout = 10000`).
+3. **Carrying & Auto-Seeding Existing SQLite Data (`DB_SEED_PATH`)**:
+   - Before deploying, fold any local WAL frames into a single self-contained snapshot:
+     ```bash
+     node -e "import('node:sqlite').then(({DatabaseSync}) => { const d = new DatabaseSync('data/kirakira.db'); d.exec(\"VACUUM INTO 'data/senjuku.db'\"); d.close(); })"
+     ```
+   - `.dockerignore` and `.gcloudignore` allow `data/senjuku.db` inside the container build (while `.gitignore` keeps `*.db` out of Git).
+   - Set `DB_PATH=/mnt/gcs/senjuku.db` and `DB_SEED_PATH=/app/data/senjuku.db`: on first boot against an empty GCS bucket, `server/db.js` automatically copies `/app/data/senjuku.db` → `/mnt/gcs/senjuku.db`, and reuses the persistent GCS copy on all subsequent restarts.
+   - Set `TTS_CACHE_DIR=/mnt/gcs/tts-cache` so synthesized Google Neural2 TTS audio is also persisted in GCS.
+4. **Reserved Cloud Run Env Vars (`--env-vars-file`)**: Cloud Run rejects deployments if `PORT`, `K_SERVICE`, `K_REVISION`, or `K_CONFIGURATION` appear in `--env-vars-file` (`cloudrun-env.yaml`). Keep `cloudrun-env.yaml` mode `0600` and excluded from `.gitignore`, `.dockerignore`, and `.gcloudignore`.
+5. **Project ID & IAM**: Use the exact GCP **Project ID** (not Display Name; verify via `gcloud projects list`). Grant the Cloud Run runtime service account **`roles/storage.objectUser`** on the GCS bucket (and **`roles/secretmanager.secretAccessor`** if using Secret Manager).
+
+#### 1. Create a GCS Bucket for Persistent SQLite & TTS Cache
 ```bash
-export PROJECT_ID="your-gcp-project-id"
-export REGION="asia-southeast2"
-export BUCKET_NAME="senjuku-nihongo-db-${PROJECT_ID}"
+export PROJECT_ID="your-exact-gcp-project-id"
+export REGION="us-central1"
+export BUCKET_NAME="senjuku-nihongo-data-${PROJECT_ID}"
 
 gcloud storage buckets create "gs://${BUCKET_NAME}" \
   --project="${PROJECT_ID}" \
@@ -566,27 +580,26 @@ gcloud storage buckets create "gs://${BUCKET_NAME}" \
   --uniform-bucket-level-access
 ```
 
-#### 2. Verify `litestream.yml` & `Dockerfile`
-Both `litestream.yml` and `Dockerfile` are included at the repository root. On startup, the container restores the latest SQLite replica from GCS (if present) and runs `node server.js` under Litestream continuous replication.
-
-#### 3. Store Secrets in Secret Manager & Deploy
+#### 2. Deploy to Cloud Run with GCS FUSE Volume Mount (Recommended for Simple Setup)
 ```bash
-printf '%s' 'YOUR_STRONG_ADMIN_PASSWORD' | gcloud secrets create senjuku-admin-pass --data-file=-
-printf '%s' 'YOUR_SMTP_PASSWORD'         | gcloud secrets create senjuku-smtp-pass --data-file=-
-printf '%s' 'YOUR_GOOGLE_TTS_API_KEY'    | gcloud secrets create senjuku-tts-key --data-file=-
-printf '%s' 'YOUR_GEMINI_API_KEY'        | gcloud secrets create senjuku-gemini-key --data-file=-
-
 gcloud run deploy senjuku-nihongo \
-  --source . \
-  --region "${REGION}" \
+  --project="${PROJECT_ID}" \
+  --region="${REGION}" \
+  --source=. \
   --allow-unauthenticated \
-  --max-instances 1 \
-  --concurrency 80 \
-  --memory 512Mi \
-  --set-env-vars "NODE_ENV=production,BASE_URL=https://YOUR_CLOUD_RUN_URL,LITESTREAM_BUCKET=${BUCKET_NAME},ADMIN_DEFAULT_EMAIL=admin@yourdomain.com,ADMIN_DEFAULT_NICKNAME=SenseiAdmin,SMTP_HOST=smtp.yourdomain.com,SMTP_PORT=465,SMTP_USER=noreply@yourdomain.com,GOOGLE_TTS_MALE_VOICE=ja-JP-Neural2-C,GOOGLE_TTS_FEMALE_VOICE=ja-JP-Neural2-B,GEMINI_ADVISOR_MODEL=gemini-3.5-flash-lite" \
-  --set-secrets "ADMIN_DEFAULT_PASSWORD=senjuku-admin-pass:latest,SMTP_PASS=senjuku-smtp-pass:latest,GOOGLE_TTS_API_KEY=senjuku-tts-key:latest,GEMINI_API_KEY=senjuku-gemini-key:latest"
+  --max-instances=1 \
+  --memory=1Gi \
+  --add-volume="name=senjuku-gcs,type=cloud-storage,bucket=${BUCKET_NAME}" \
+  --add-volume-mount="volume=senjuku-gcs,mount-path=/mnt/gcs" \
+  --env-vars-file=cloudrun-env.yaml \
+  --update-env-vars="NODE_ENV=production,DB_CLIENT=sqlite,DB_PATH=/mnt/gcs/senjuku.db,DB_SEED_PATH=/app/data/senjuku.db,SQLITE_JOURNAL_MODE=DELETE,TTS_CACHE_DIR=/mnt/gcs/tts-cache" \
+  --quiet
 ```
-Grant the Cloud Run service account **`roles/storage.objectAdmin`** on `gs://${BUCKET_NAME}` and **`roles/secretmanager.secretAccessor`** on all secrets.
+
+#### 3. Alternative: Litestream Continuous WAL Replication (`Dockerfile.cloudrun` + `litestream.yml`)
+If you prefer full SQLite `WAL` performance on local container disk with 1-second continuous streaming to GCS, set `LITESTREAM_REPLICA_URL=gcs://${BUCKET_NAME}/db` and deploy using `Dockerfile.cloudrun` + `run.sh` (keep `SQLITE_JOURNAL_MODE=WAL`, `DB_PATH=/app/data/senjuku.db`, and `--max-instances=1`).
+
+> **Scaling Beyond 1 Instance**: If you ever need `--max-instances > 1` on Cloud Run, switch from SQLite to **MariaDB / Cloud SQL** (see **Section 3.4** below).
 
 ---
 

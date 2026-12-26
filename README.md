@@ -143,6 +143,27 @@ By default, Senjuku Nihongo runs on **optimized SQLite** (`data/senjuku.db` or `
    ```
    *(Or run `docker compose up -d --build` using the included [docker-compose.yml](docker-compose.yml) which bundles `mariadb:11` + `senjuku-nihongo`.)*
 
+### Option 5: Google Cloud Run (with GCS FUSE SQLite Persistence)
+To deploy on Cloud Run with persistent SQLite + TTS cache on a GCS bucket:
+1. Checkpoint your local SQLite DB into `data/senjuku.db` (`VACUUM INTO`) if migrating existing data.
+2. Prepare a local `cloudrun-env.yaml` from `.env` (excluding Cloud Run's reserved `PORT` variable; ignored by `.gitignore`/`.dockerignore`/`.gcloudignore`).
+3. Ensure the Cloud Run runtime service account has **`roles/storage.objectUser`** on your GCS bucket, then deploy with **`--max-instances=1`**, **`--memory=1Gi`**, and **`SQLITE_JOURNAL_MODE=DELETE`** *(required for GCS FUSE because GCS FUSE does not support SQLite WAL `mmap`)*:
+```bash
+gcloud run deploy senjuku-nihongo \
+  --project=<EXACT_PROJECT_ID> \
+  --region=us-central1 \
+  --source=. \
+  --allow-unauthenticated \
+  --max-instances=1 \
+  --memory=1Gi \
+  --add-volume=name=senjuku-gcs,type=cloud-storage,bucket=<YOUR_GCS_BUCKET> \
+  --add-volume-mount=volume=senjuku-gcs,mount-path=/mnt/gcs \
+  --env-vars-file=cloudrun-env.yaml \
+  --update-env-vars="NODE_ENV=production,DB_CLIENT=sqlite,DB_PATH=/mnt/gcs/senjuku.db,DB_SEED_PATH=/app/data/senjuku.db,SQLITE_JOURNAL_MODE=DELETE,TTS_CACHE_DIR=/mnt/gcs/tts-cache" \
+  --quiet
+```
+*(For multi-instance Cloud Run scaling, use **Option 4: MariaDB / Cloud SQL** instead. Full details in [`docs/SOLUTION_DOCUMENTATION.md`](docs/SOLUTION_DOCUMENTATION.md#option-a-deploy-to-google-cloud-run-gcs-fuse-volume-mount-or-litestream).)*
+
 ### Default Admin Login (Fresh Install)
 On a fresh SQLite database, `server/admin-bootstrap.js` automatically creates an active Admin (**Sensei**) account without requiring SMTP:
 - **Email / Nickname**: `admin@senjuku.local` / `SenseiAdmin`

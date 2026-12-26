@@ -1,0 +1,18 @@
+# Cloud Run source upload ignore list (keeps data/senjuku.db bundled inside image, excludes secrets & local junk)
+.git/
+.github/
+.gemini/
+.env
+.env.*
+!.env.example
+cloudrun-env.yaml
+node_modules/
+data/kirakira.db*
+data/*.db-wal
+data/*.db-shm
+data/tts-cache/
+docs/
+docker-compose*.yml
+start.bat
+*.log
+*:Zone.Identifier

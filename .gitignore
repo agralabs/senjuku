@@ -6,6 +6,7 @@
 .env
 .env.*
 !.env.example
+cloudrun-env.yaml
 *.pem
 *.key
 *service-account*.json
