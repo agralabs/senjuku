@@ -1,0 +1,22 @@
+{
+  "name": "senjuku-nihongo",
+  "version": "2.5.0",
+  "type": "module",
+  "description": "Senjuku Nihongo — Aplikasi interaktif drill membaca & menulis Kana dan Kanji berbasis Minna no Nihongo I Bab 1-25.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "japanese",
+    "reading",
+    "drill",
+    "kanji",
+    "hiragana",
+    "katakana",
+    "minna-no-nihongo",
+    "srs"
+  ],
+  "author": "Antigravity",
+  "license": "MIT"
+}

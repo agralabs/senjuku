@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": true
+  },
+  "include": [
+    "js/core/**/*.js",
+    "js/drills/**/*.js",
+    "js/auth/**/*.js",
+    "js/leaderboard/**/*.js",
+    "js/admin/**/*.js",
+    "server/http-utils.js",
+    "server/auth.js",
+    "server/routes/**/*.js",
+    "server/advisor/**/*.js"
+  ],
+  "exclude": [
+    "node_modules",
+    "tools"
+  ]
+}

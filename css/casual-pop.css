@@ -1,0 +1,1014 @@
+/* ============================================================================
+   Senjuku Nihongo — Casual & Dynamic Pop Layer
+   Preserves Dominant Sumi & Urushi Palette (Urushi Red, Aizome Blue, Washi/Obsidian)
+   Adopts Refreshed, Casual, Neo-Brutalist & Glassmorphic Energy
+   ============================================================================ */
+
+:root {
+  --font-display: 'Plus Jakarta Sans', 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --cp-ink: #10131a;
+  --cp-urushi: #7a131e;
+  --cp-urushi-bright: #b3202f;
+  --cp-urushi-tint: #fbeff0;
+  --cp-aizome: #1d3e8a;
+  --cp-aizome-bright: #3b82f6;
+  --cp-aizome-tint: #eaf0fb;
+  --cp-shadow-ink: #10131a;
+  --cp-shadow-aizome: #1d3e8a;
+  --cp-shadow-urushi: #7a131e;
+  --cp-ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ==================== 1. AMBIENT BACKGROUND ORBS ==================== */
+body {
+  position: relative;
+  overflow-x: hidden;
+}
+
+.ambient-bg-orbs {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(120px);
+  opacity: 0.08;
+  transition: opacity 0.4s ease;
+}
+
+.orb-urushi {
+  width: 420px;
+  height: 420px;
+  top: -110px;
+  left: -90px;
+  background: radial-gradient(circle, #b3202f 0%, #5a0f19 70%, transparent 100%);
+}
+
+.orb-aizome {
+  width: 460px;
+  height: 460px;
+  top: 28%;
+  right: -140px;
+  background: radial-gradient(circle, #3b82f6 0%, #1d3e8a 70%, transparent 100%);
+}
+
+body.light-theme .ambient-bg-orbs {
+  display: none !important;
+}
+
+.app-header,
+.app-main {
+  position: relative;
+  z-index: 1;
+}
+
+/* ==================== 2. DISPLAY TYPOGRAPHY ==================== */
+.hero-title,
+.card-title,
+.drill-prompt-word,
+h1, h2, h3 {
+  font-family: var(--font-display);
+}
+
+.hero-title {
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.ninja-mini-logo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  margin-left: 4px;
+  vertical-align: -6px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ninja-mini-logo {
+  display: block;
+  transition: transform 0.25s var(--cp-ease-bounce);
+}
+
+.ninja-mini-logo-btn:hover .ninja-mini-logo,
+.hero-desc:hover .ninja-mini-logo {
+  transform: rotate(12deg) scale(1.18);
+}
+
+.target-animated-icon {
+  display: inline-block;
+  vertical-align: -5px;
+  margin-left: 5px;
+}
+
+.target-animated-icon .target-ring-outer {
+  transform-origin: center;
+  animation: targetPulse 1.6s ease-in-out infinite;
+}
+
+.target-animated-icon .target-bullseye {
+  transform-origin: center;
+  animation: bullseyePop 1.6s ease-in-out infinite;
+}
+
+@keyframes targetPulse {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes bullseyePop {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.3); }
+}
+
+.config-label,
+.subheading-tag {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+/* ==================== 3. DYNAMIC PILL HEADER & NAV ==================== */
+.app-header {
+  background: rgba(90, 15, 25, 0.94) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 2px solid rgba(16, 19, 26, 0.85) !important;
+  box-shadow: 0 6px 24px rgba(16, 19, 26, 0.18);
+}
+
+.header-brand-btn .brand-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+@media (min-width: 901px) {
+  .app-header .app-tab-nav {
+    align-items: center !important;
+    gap: 4px !important;
+  }
+
+  .app-header .nav-tab-btn,
+  body.light-theme .app-header .nav-tab-btn,
+  body.dark-theme .app-header .nav-tab-btn {
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 34px !important;
+    min-block-size: 34px !important;
+    padding: 0 10px !important;
+    margin-bottom: 0 !important;
+    border: 1px solid transparent !important;
+    border-radius: 10px !important;
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1;
+    transition: background-color 0.15s ease, border-color 0.15s ease !important;
+  }
+
+  .app-header .nav-tab-more-btn,
+  body.light-theme .app-header .nav-tab-more-btn,
+  body.dark-theme .app-header .nav-tab-more-btn {
+    display: none !important;
+  }
+
+  .app-header .display-toggle-group {
+    display: none !important;
+  }
+
+  .app-header .nav-tab-btn:hover,
+  body.light-theme .app-header .nav-tab-btn:hover,
+  body.dark-theme .app-header .nav-tab-btn:hover {
+    transform: none;
+    background: rgba(255, 255, 255, 0.12) !important;
+  }
+
+  .app-header .nav-tab-btn.active,
+  body.light-theme .app-header .nav-tab-btn.active,
+  body.dark-theme .app-header .nav-tab-btn.active {
+    background: rgba(255, 255, 255, 0.18) !important;
+    border-color: rgba(255, 255, 255, 0.35) !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  .app-header #navTabAdmin[style*="display:none"],
+  .app-header #navTabAdmin[style*="display: none"] {
+    display: none !important;
+  }
+}
+
+.header-toggle-btn,
+.icon-toggle-btn,
+.auth-header-btn,
+.auth-user-pill {
+  border-radius: 10px !important;
+  font-family: var(--font-display);
+  font-weight: 700;
+  transition: background-color 0.15s ease, border-color 0.15s ease !important;
+}
+
+.header-toggle-btn:hover,
+.icon-toggle-btn:hover,
+.auth-header-btn:hover,
+.auth-user-pill:hover {
+  transform: none;
+}
+
+/* ==================== 4. UNIFIED MINIMALIST CARDS ==================== */
+.card,
+.leaderboard-header-card,
+.admin-header-card,
+.admin-stat-card,
+.weakness-hero-card,
+.explorer-card,
+.kana-companion-shell {
+  border-radius: 12px !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.leaderboard-header-card,
+.admin-header-card {
+  padding: 1.25rem 1.5rem;
+  background: var(--bg-card);
+}
+
+@media (max-width: 640px) {
+  .leaderboard-header-card,
+  .admin-header-card {
+    padding: 1rem 1.15rem;
+  }
+}
+
+body.light-theme .card,
+body.light-theme .leaderboard-header-card,
+body.light-theme .admin-header-card,
+body.light-theme .admin-stat-card,
+body.light-theme .leaderboard-table-wrap {
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 1px 3px rgba(16, 19, 26, 0.05) !important;
+}
+
+body:not(.light-theme) .card,
+body:not(.light-theme) .leaderboard-header-card,
+body:not(.light-theme) .admin-header-card,
+body:not(.light-theme) .admin-stat-card,
+body:not(.light-theme) .leaderboard-table-wrap {
+  background: rgba(19, 23, 32, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32) !important;
+}
+
+/* ==================== 5. MINIMALIST CASUAL MODE & CATEGORY CARDS ==================== */
+.type-pill-btn {
+  border-radius: 10px !important;
+  border: 1px solid #e5e7eb !important;
+  padding: 11px 16px !important;
+  min-height: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+body.light-theme .type-pill-btn {
+  border-color: #e5e7eb !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+}
+
+body.light-theme #btnTypeQuiz,
+body.light-theme #btnTypeLearning {
+  background: #ffffff;
+}
+
+body.light-theme .type-pill-btn:hover {
+  transform: none;
+  background: #fafafa !important;
+  border-color: #d1d5db !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
+}
+
+body.light-theme .drill-setup-main #btnTypeQuiz.active,
+body.light-theme #btnTypeQuiz.active {
+  background: #fff1f2 !important;
+  border: 1px solid #f3c6cc !important;
+  box-shadow: 0 1px 2px rgba(122, 19, 30, 0.06) !important;
+}
+
+body.light-theme .drill-setup-main #btnTypeLearning.active,
+body.light-theme #btnTypeLearning.active {
+  background: #eff6ff !important;
+  border: 1px solid #bfdbfe !important;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.06) !important;
+}
+
+body:not(.light-theme) .type-pill-btn {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+}
+
+body:not(.light-theme) .type-pill-btn:hover {
+  transform: none;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  box-shadow: none !important;
+}
+
+body:not(.light-theme) .drill-setup-main #btnTypeQuiz.active,
+body:not(.light-theme) #btnTypeQuiz.active {
+  border: 1px solid rgba(248, 113, 113, 0.4) !important;
+  background: rgba(179, 32, 47, 0.22) !important;
+  box-shadow: none !important;
+}
+
+body:not(.light-theme) .drill-setup-main #btnTypeLearning.active,
+body:not(.light-theme) #btnTypeLearning.active {
+  border: 1px solid rgba(96, 165, 250, 0.4) !important;
+  background: rgba(37, 99, 235, 0.22) !important;
+  box-shadow: none !important;
+}
+
+.type-pill-btn .pill-icon,
+.quiz-cat-card .qcat-icon,
+.format-pill-btn .pill-icon {
+  font-size: 1.15rem !important;
+  line-height: 1 !important;
+  flex-shrink: 0;
+  transform-origin: center;
+  transition: transform 0.2s ease;
+}
+
+.type-pill-btn:hover .pill-icon,
+.quiz-cat-card:hover .qcat-icon,
+.format-pill-btn:hover .pill-icon {
+  transform: scale(1.1);
+}
+
+.type-pill-btn .pill-title,
+.format-pill-btn .pill-title,
+.quiz-cat-card .qcat-title {
+  font-size: 0.92rem !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+}
+
+.type-pill-btn .pill-desc,
+.format-pill-btn .pill-desc,
+.quiz-cat-card .qcat-desc {
+  display: none !important;
+}
+
+.type-pill-btn,
+.format-pill-btn,
+.quiz-cat-card {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  text-align: left !important;
+}
+
+.format-pills {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important;
+  gap: 10px !important;
+}
+
+.quiz-cat-card,
+.format-pill-btn {
+  border-radius: 8px !important;
+  border: 1px solid #e5e7eb !important;
+  padding: 10px 14px !important;
+  min-height: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+body.light-theme .quiz-cat-card,
+body.light-theme .format-pill-btn,
+body.light-theme .btn-secondary {
+  background: #ffffff !important;
+  color: var(--cp-ink) !important;
+  border-color: #e5e7eb !important;
+}
+
+body.light-theme .format-pill-btn .pill-desc,
+body.light-theme .quiz-cat-card .qcat-desc {
+  color: #475569 !important;
+}
+
+.quiz-cat-card:hover,
+.format-pill-btn:hover {
+  transform: none;
+}
+
+body.light-theme .quiz-cat-card:hover,
+body.light-theme .format-pill-btn:hover {
+  background: #fafafa !important;
+  border-color: #d1d5db !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
+}
+
+body.light-theme .drill-setup-main .quiz-cat-card.active,
+body.light-theme .quiz-cat-card.active,
+body.light-theme .format-pill-btn.active {
+  border: 1px solid #bfdbfe !important;
+  background: #eff6ff !important;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.06) !important;
+}
+
+body:not(.light-theme) .drill-setup-main .quiz-cat-card.active,
+body:not(.light-theme) .quiz-cat-card.active,
+body:not(.light-theme) .format-pill-btn.active {
+  border: 1px solid rgba(96, 165, 250, 0.4) !important;
+  background: rgba(37, 99, 235, 0.2) !important;
+  box-shadow: none !important;
+}
+
+/* ==================== 6. CLEAN TACTILE BUTTONS & CTAS ==================== */
+.btn,
+#startDrillBtn,
+.lb-filter-btn {
+  border-radius: 10px !important;
+  font-family: var(--font-display);
+  font-weight: 700;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease !important;
+}
+
+.btn-sm,
+.preset-btn {
+  border-radius: 8px !important;
+  font-family: var(--font-display);
+  font-weight: 700;
+  transition: background-color 0.15s ease, border-color 0.15s ease !important;
+}
+
+.btn-primary,
+#startDrillBtn {
+  border: 1px solid transparent !important;
+  border-bottom: 3px solid rgba(16, 19, 26, 0.26) !important;
+  box-shadow: 0 2px 6px rgba(16, 19, 26, 0.12) !important;
+}
+
+.btn-primary:hover:not(:disabled),
+#startDrillBtn:hover:not(:disabled) {
+  transform: translateY(-1px) !important;
+  box-shadow: 0 4px 12px rgba(16, 19, 26, 0.16) !important;
+}
+
+.btn-primary:active:not(:disabled),
+#startDrillBtn:active:not(:disabled) {
+  transform: translateY(1px) !important;
+  border-bottom-width: 1px !important;
+  box-shadow: none !important;
+}
+
+body:not(.light-theme) .btn-primary,
+body:not(.light-theme) #startDrillBtn {
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-bottom: 3px solid rgba(0, 0, 0, 0.45) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+}
+
+body:not(.light-theme) .btn-primary:hover:not(:disabled),
+body:not(.light-theme) #startDrillBtn:hover:not(:disabled) {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+}
+
+.preset-btn:hover,
+.lb-filter-btn:hover {
+  transform: none;
+}
+
+/* ==================== 7. ACTIVE DRILL ARENA & FLASHCARDS ==================== */
+.drill-card,
+.flashcard-face,
+.drill-arena-card {
+  border-radius: 14px !important;
+}
+
+body.light-theme .drill-card,
+body.light-theme .flashcard-face {
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 2px 8px rgba(16, 19, 26, 0.05) !important;
+}
+
+.option-btn {
+  border-radius: 10px !important;
+  border-width: 1.5px !important;
+  font-family: var(--font-display);
+  font-weight: 700;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.option-btn:hover:not(:disabled) {
+  transform: none;
+}
+
+.drill-mode-banner.weakness-focus-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 8px;
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: var(--cp-urushi-tint);
+  color: var(--cp-urushi);
+  border: 1px solid rgba(122, 19, 30, 0.28);
+}
+
+body:not(.light-theme) .drill-mode-banner.weakness-focus-banner {
+  background: rgba(179, 32, 47, 0.24);
+  color: #fecaca;
+  border-color: #f87171;
+}
+
+body.light-theme .option-btn:hover:not(:disabled) {
+  border-color: #2563eb !important;
+  background: #f8fafc !important;
+  box-shadow: 0 2px 6px rgba(16, 19, 26, 0.06) !important;
+}
+
+.hud-stat-pill,
+.drill-hud-pill {
+  border-radius: 8px !important;
+}
+
+/* ==================== 7b. CLOZE STICKER ILLUSTRATION CARD ==================== */
+.cloze-illustration-card {
+  padding: 0.9rem 1.4rem 0.75rem !important;
+  border-radius: 12px !important;
+  border: 1px solid #e5e7eb !important;
+  background: #fafafa !important;
+  box-shadow: 0 1px 3px rgba(16, 19, 26, 0.05) !important;
+  transition: border-color 0.15s ease !important;
+}
+
+body:not(.light-theme) .cloze-illustration-card {
+  background: rgba(19, 23, 32, 0.95) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35) !important;
+}
+
+.cloze-illustration-card:hover {
+  transform: none;
+}
+
+.cloze-svg-container {
+  width: 118px !important;
+  height: 118px !important;
+}
+
+.cloze-sticker-svg {
+  filter: drop-shadow(0 5px 8px rgba(16, 19, 26, 0.16)) !important;
+  animation: clozeStickerBob 3s ease-in-out infinite;
+}
+
+.cloze-illustration-card:hover .cloze-sticker-svg {
+  transform: scale(1.1) rotate(3deg);
+}
+
+.cloze-context-tag {
+  font-family: var(--font-display);
+  font-size: 0.7rem !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.08em !important;
+  padding: 0.2rem 0.7rem;
+  border-radius: 9999px;
+  background: var(--cp-urushi-tint);
+  color: var(--cp-urushi) !important;
+}
+
+body:not(.light-theme) .cloze-context-tag {
+  background: rgba(179, 32, 47, 0.24);
+  color: #fecaca !important;
+}
+
+@keyframes clozeStickerBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.correct-cheer-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.correct-cheer-svg {
+  display: inline-block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 4px rgba(16, 19, 26, 0.22));
+  animation: cheerPop 0.55s var(--cp-ease-bounce) both;
+}
+
+.vb-key-item.ok {
+  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.vb-key-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  margin-right: 0.25rem;
+}
+
+.vb-key-icon.ok {
+  color: #16a34a;
+}
+
+body:not(.light-theme) .vb-key-icon.ok {
+  color: #34d399;
+}
+
+.vb-key-icon.miss {
+  color: #dc2626;
+}
+
+body:not(.light-theme) .vb-key-icon.miss {
+  color: #f87171;
+}
+
+@keyframes cheerPop {
+  0% { transform: scale(0.3) rotate(-25deg); opacity: 0; }
+  65% { transform: scale(1.22) rotate(10deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+/* ==================== 8. LEADERBOARD, SCORECARD & MODALS ==================== */
+.leaderboard-filter-pills {
+  border-radius: 10px !important;
+}
+
+.leaderboard-table-wrap {
+  border-radius: 12px !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.leaderboard-table thead tr {
+  background: #1a2030 !important;
+}
+
+body.light-theme .leaderboard-table thead tr {
+  background: #f8fafc !important;
+}
+
+.leaderboard-table th {
+  color: #cbd5e1 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+body.light-theme .leaderboard-table th {
+  color: #475569 !important;
+  border-bottom: 1px solid #e5e7eb !important;
+}
+
+.auth-modal-card,
+.modal-card,
+.session-modal-card {
+  border-radius: 14px !important;
+}
+
+body.light-theme .auth-modal-card,
+body.light-theme .modal-card,
+body.light-theme .session-modal-card {
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 16px 40px rgba(16, 19, 26, 0.14) !important;
+}
+
+.path-block-mini {
+  border-radius: 12px !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sc-lesson-card {
+  border-radius: 10px !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.path-block-mini:hover,
+.sc-lesson-card:hover {
+  transform: none;
+}
+
+/* ==================== 9. SCORE GUIDE CARD ==================== */
+.sc-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.lb-guide-toggle-btn.active,
+.sc-guide-toggle-btn.active {
+  background: var(--cp-aizome) !important;
+  color: #ffffff !important;
+  border-color: var(--cp-aizome) !important;
+}
+
+.score-guide-card {
+  margin-bottom: 1.15rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 19, 26, 0.05);
+}
+
+body:not(.light-theme) .score-guide-card {
+  background: rgba(19, 23, 32, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+
+.score-guide-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.score-guide-title {
+  margin: 0.15rem 0 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.score-guide-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.score-guide-close-btn:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+}
+
+.score-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 720px) {
+  .score-guide-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.score-guide-item {
+  padding: 0.85rem 0.95rem;
+  border-radius: 16px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-secondary, rgba(15, 23, 42, 0.03));
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+body.light-theme .score-guide-item {
+  background: #faf9f8;
+  border-color: #e2dcdc;
+}
+
+.score-guide-item-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.4rem;
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+}
+
+.score-guide-item p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.score-guide-item ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  color: var(--text-muted);
+}
+
+.score-guide-item li + li {
+  margin-top: 0.2rem;
+}
+
+.score-guide-item-wide {
+  grid-column: 1 / -1;
+}
+
+/* ==================== 9b. BATCH 3: UX & FOCUS POLISH ==================== */
+/* Labeled Mode Cepat Chips */
+.hero-quick-modes-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-quick-modes-row .action-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  width: auto;
+  padding: 6px 11px;
+  border-radius: 8px !important;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: var(--cp-ink);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.hero-quick-modes-row .action-chip-btn:hover {
+  transform: none;
+  background: #fafafa;
+  border-color: #d1d5db;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+body:not(.light-theme) .hero-quick-modes-row .action-chip-btn {
+  background: rgba(19, 23, 32, 0.9);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f4f5f7;
+}
+
+body:not(.light-theme) .hero-quick-modes-row .action-chip-btn:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(30, 36, 48, 0.95);
+}
+
+/* Lighter SESI ANDA Summary Card on Light Theme */
+body.light-theme .session-summary-card {
+  background: #ffffff !important;
+  color: var(--cp-ink) !important;
+  border: 1px solid #e5e7eb !important;
+  border-top: 3px solid var(--cp-urushi) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 1px 3px rgba(16, 19, 26, 0.05) !important;
+}
+
+body.light-theme .session-summary-card .summary-card-eyebrow {
+  color: var(--cp-urushi) !important;
+}
+
+body.light-theme .session-summary-card .summary-dl dt {
+  color: #64748b !important;
+}
+
+body.light-theme .session-summary-card .summary-dl dd {
+  color: var(--cp-ink) !important;
+}
+
+/* Slimmer, Calmer Active Drill HUD */
+.drill-active-container .session-hud-bar {
+  padding: 10px 14px 15px !important;
+  border-radius: 12px !important;
+}
+
+body.light-theme .drill-active-container .session-hud-bar {
+  background: #ffffff !important;
+  color: var(--cp-ink) !important;
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 1px 4px rgba(16, 19, 26, 0.06) !important;
+}
+
+body.light-theme .drill-active-container .hud-timer-text,
+body.light-theme .drill-active-container .hud-question-tag,
+body.light-theme .drill-active-container .combo-val,
+body.light-theme .drill-active-container .xp-val {
+  color: var(--cp-ink) !important;
+}
+
+body.light-theme .drill-active-container .combo-label {
+  color: #64748b !important;
+}
+
+body.light-theme .drill-active-container .hud-timer-svg .ring-bg {
+  stroke: #e5e7eb !important;
+}
+
+body.light-theme .drill-active-container .hud-timer-svg .ring-bar {
+  stroke: var(--cp-urushi) !important;
+}
+
+body.light-theme .drill-active-container .hud-lessons-badge {
+  background: #f3f4f6 !important;
+  color: #374151 !important;
+  border: 1px solid #e5e7eb !important;
+}
+
+body.light-theme .drill-active-container .hud-controls .btn {
+  background: #f8fafc !important;
+  color: var(--cp-ink) !important;
+  border: 1px solid #d1d5db !important;
+}
+
+body.light-theme .drill-active-container .hud-controls .btn:hover {
+  background: #f1f5f9 !important;
+}
+
+body.light-theme .drill-active-container .hud-linear-progress {
+  background: #e5e7eb !important;
+}
+
+body.light-theme .drill-active-container .hud-linear-progress-fill {
+  background: var(--cp-urushi) !important;
+}
+
+.drill-active-container .timer-widget {
+  width: 48px;
+  height: 48px;
+}
+
+.drill-active-container .hud-timer-svg {
+  width: 48px;
+  height: 48px;
+}
+
+.drill-active-container .hud-timer-text {
+  font-size: 0.72rem !important;
+}
+
+.drill-card .badge {
+  border-radius: 6px !important;
+  font-size: 0.74rem !important;
+}
+
+/* Mobile-Only Daily Goal Strip */
+.mobile-today-goal-strip {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .mobile-today-goal-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+  }
+
+  .mobile-goal-text {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ==================== 10. ACCESSIBILITY: REDUCED MOTION ==================== */
+@media (prefers-reduced-motion: reduce) {
+  .target-animated-icon .target-ring-outer,
+  .target-animated-icon .target-bullseye,
+  .cloze-sticker-svg,
+  .correct-cheer-svg {
+    animation: none !important;
+  }
+  .nav-tab-btn,
+  .type-pill-btn,
+  .quiz-cat-card,
+  .format-pill-btn,
+  .btn,
+  #startDrillBtn,
+  .option-btn,
+  .path-block-mini,
+  .sc-lesson-card {
+    transition: none !important;
+    transform: none !important;
+  }
+}

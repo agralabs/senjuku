@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Senjuku Nihongo (せんじゅく日本語) - Drill Membaca Bahasa Jepang 20 Menit</title>
+  <meta name="description" content="Aplikasi interaktif drill membaca & menulis Kana dan Kanji berbasis transkrip percakapan Bahasa Jepang Bab 1-25. Fokus membaca, repetisi SRS, dan scorecard lengkap.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Klee+One:wght@600&family=Noto+Sans+JP:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="css/auth-leaderboard.css">
+  <link rel="stylesheet" href="css/kana-companion.css">
+  <link rel="stylesheet" href="css/ai-advisor.css">
+  <link rel="stylesheet" href="css/sumi-urushi.css">
+  <link rel="stylesheet" href="css/casual-pop.css">
+</head>
+<body class="light-theme">
+  <div class="ambient-bg-orbs" aria-hidden="true">
+    <span class="ambient-orb orb-urushi"></span>
+    <span class="ambient-orb orb-aizome"></span>
+  </div>
+  <!-- Top Navigation Bar (Unified 1-Row Solid Urushi Header on Desktop; Compact 52px Bar on Mobile) -->
+  <header class="app-header">
+    <div class="header-left-group">
+      <button type="button" class="header-brand-btn" id="headerHomeBtn" title="Kembali ke Beranda (Home)" aria-label="Senjuku Nihongo — Kembali ke Beranda">
+        <span class="brand-title">せんじゅく<span class="highlight">日本語</span></span>
+        <span class="brand-sub">Senjuku</span>
+      </button>
+    </div>
+
+    <!-- App Main Navigation Tabs (Inline in Header on Desktop; Fixed 5-Tab Bottom Bar on Mobile) -->
+    <nav class="app-tab-nav" id="appTabNav" aria-label="Navigasi Utama">
+      <button type="button" class="nav-tab-btn active" data-tab="drill">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">開始</span>
+        <span class="tab-text">Kaishi</span>
+      </button>
+      <button type="button" class="nav-tab-btn" data-tab="kana" id="navTabKana">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">書</span>
+        <span class="tab-text">Tulis Kana</span>
+      </button>
+      <button type="button" class="nav-tab-btn" data-tab="explorer">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">読</span>
+        <span class="tab-text">Audio Bank</span>
+      </button>
+      <button type="button" class="nav-tab-btn" data-tab="scorecard">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">進</span>
+        <span class="tab-text">Progres</span>
+      </button>
+      <button type="button" class="nav-tab-btn nav-tab-secondary" data-tab="weakness" id="navTabWeakness">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">復</span>
+        <span class="tab-text">Perbaiki Skor</span>
+      </button>
+      <button type="button" class="nav-tab-btn nav-tab-secondary" data-tab="leaderboard" id="navTabLeaderboard">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">位</span>
+        <span class="tab-text">Peringkat</span>
+      </button>
+      <button type="button" class="nav-tab-btn nav-tab-secondary" data-tab="admin" id="navTabAdmin" style="display:none;">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">教</span>
+        <span class="tab-text">Sensei</span>
+      </button>
+      <button type="button" class="nav-tab-btn nav-tab-more-btn" id="navTabMore" aria-haspopup="dialog" aria-expanded="false" aria-controls="mobileMoreSheet">
+        <span class="tab-emoji tab-kanji" aria-hidden="true">⋯</span>
+        <span class="tab-text">Lainnya</span>
+      </button>
+    </nav>
+
+    <!-- Quick Utilities -->
+    <div class="header-actions">
+      <!-- Global Romaji & Translation Display Toggles (Desktop; on Mobile these live in the More Sheet) -->
+      <div class="display-toggle-group" id="headerDisplayToggleGroup" title="Opsi Tampilan Bacaan Global">
+        <button type="button" class="header-toggle-btn active" id="headerToggleRomajiBtn" aria-pressed="true" title="Tampilkan / Sembunyikan Romaji [Shortcut: M]">
+          <span class="toggle-text">Romaji</span>
+          <span class="toggle-badge">ON</span>
+        </button>
+        <button type="button" class="header-toggle-btn active" id="headerToggleTransBtn" aria-pressed="true" title="Tampilkan / Sembunyikan Terjemahan [Shortcut: T]">
+          <span class="toggle-text">Arti</span>
+          <span class="toggle-badge">ON</span>
+        </button>
+      </div>
+
+      <button type="button" class="icon-toggle-btn header-icon-only" id="soundToggleBtn" title="Suara Audio (Efek Suara & Pelafalan)" aria-label="Suara Audio">
+        <span class="sound-icon">🔊</span>
+        <span class="sound-label">Sound On</span>
+      </button>
+
+      <button type="button" class="icon-toggle-btn theme-btn header-icon-only" id="themeToggleBtn" title="Ganti Tema Gelap / Terang" aria-label="Ganti Tema">
+        <span class="theme-icon">☀️</span>
+      </button>
+
+      <!-- Multi-User Auth / Profile Status Slot -->
+      <div class="auth-header-slot" id="authHeaderSlot"></div>
+    </div>
+  </header>
+
+  <!-- Mobile More Sheet (M-More-Sheet: Secondary Nav + Global Switches) -->
+  <div class="mobile-more-backdrop" id="mobileMoreBackdrop" hidden></div>
+  <section class="mobile-more-sheet" id="mobileMoreSheet" role="dialog" aria-modal="true" aria-label="Menu lainnya" hidden>
+    <div class="sheet-handle-row"><span class="sheet-handle"></span></div>
+
+    <div class="more-sheet-profile" id="moreSheetProfile">
+      <!-- Rendered dynamically from authUI.user & progress -->
+    </div>
+
+    <nav class="more-sheet-nav" id="moreSheetNav" aria-label="Menu lainnya">
+      <button type="button" class="more-sheet-nav-item" data-more-tab="weakness" id="moreNavWeakness">
+        <span class="more-item-kanji" aria-hidden="true">復</span>
+        <span class="more-item-body">
+          <span class="more-item-title">Perbaiki Skor Saya</span>
+          <span class="more-item-desc" id="moreWeaknessDesc">Latih ulang kata yang sering salah</span>
+        </span>
+        <span class="more-item-chevron" aria-hidden="true">›</span>
+      </button>
+      <button type="button" class="more-sheet-nav-item" data-more-tab="leaderboard" id="moreNavLeaderboard">
+        <span class="more-item-kanji" aria-hidden="true">位</span>
+        <span class="more-item-body">
+          <span class="more-item-title">Papan Peringkat</span>
+          <span class="more-item-desc">Lihat peringkat &amp; XP siswa</span>
+        </span>
+        <span class="more-item-chevron" aria-hidden="true">›</span>
+      </button>
+      <button type="button" class="more-sheet-nav-item" data-more-tab="admin" id="moreNavAdmin" hidden>
+        <span class="more-item-kanji" aria-hidden="true">教</span>
+        <span class="more-item-body">
+          <span class="more-item-title">Dashboard Sensei</span>
+          <span class="more-item-desc">Khusus admin</span>
+        </span>
+        <span class="more-item-chevron" aria-hidden="true">›</span>
+      </button>
+    </nav>
+
+    <div class="more-sheet-settings">
+      <span class="more-settings-heading">PENGATURAN</span>
+      <label class="more-switch-row">
+        <span>Romaji</span>
+        <input type="checkbox" role="switch" id="moreSwitchRomaji" class="more-switch-input" checked>
+        <span class="more-switch-track" aria-hidden="true"><span class="more-switch-knob"></span></span>
+      </label>
+      <label class="more-switch-row">
+        <span>Arti (terjemahan)</span>
+        <input type="checkbox" role="switch" id="moreSwitchTrans" class="more-switch-input" checked>
+        <span class="more-switch-track" aria-hidden="true"><span class="more-switch-knob"></span></span>
+      </label>
+      <label class="more-switch-row">
+        <span>Suara</span>
+        <input type="checkbox" role="switch" id="moreSwitchSound" class="more-switch-input" checked>
+        <span class="more-switch-track" aria-hidden="true"><span class="more-switch-knob"></span></span>
+      </label>
+      <label class="more-switch-row">
+        <span>Tema gelap</span>
+        <input type="checkbox" role="switch" id="moreSwitchDarkTheme" class="more-switch-input">
+        <span class="more-switch-track" aria-hidden="true"><span class="more-switch-knob"></span></span>
+      </label>
+    </div>
+  </section>
+
+  <!-- Main Application Content -->
+  <main class="app-main">
+    
+    <!-- ==================== TAB 1: 15-MINUTE DAILY DRILL ==================== -->
+    <section class="tab-panel active" id="tab-drill">
+      <!-- Drill Setup Screen (Desktop 2-Column Workbench + Mobile Sticky Action Bar) -->
+      <div class="drill-hero-card drill-setup-workbench" id="drillSetupCard">
+        <div class="hero-content drill-setup-main">
+          <div class="hero-heading-block">
+            <h2 class="hero-title">Latihan Harian Kana &amp; Kanji</h2>
+            <p class="hero-desc">
+              Minimum 20 menit/hari menuju Nihongo Ninja
+              <button type="button" class="ninja-mini-logo-btn" id="btnNinjaClozeShortcut" title="Mulai Kuis Kalimat Rumpang" aria-label="Mulai Kuis Kalimat Rumpang">
+                <svg class="ninja-mini-logo" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true">
+                  <circle cx="18" cy="18" r="15" fill="#10131a"/>
+                  <path d="M4 13h28v5H4z" fill="#b3202f"/>
+                  <path d="M29 15l6-3-2 4 3 3-7-1z" fill="#b3202f"/>
+                  <rect x="7" y="16" width="22" height="8" rx="4" fill="#fde68a"/>
+                  <circle cx="13.5" cy="20" r="2.2" fill="#10131a"/>
+                  <circle cx="23" cy="19.5" r="2.7" fill="#10131a"/>
+                  <circle cx="14.2" cy="19.3" r="0.7" fill="#ffffff"/>
+                  <circle cx="23.8" cy="18.7" r="0.8" fill="#ffffff"/>
+                </svg>
+              </button>
+            </p>
+          </div>
+
+          <!-- Mobile-Only Daily Goal Strip (hidden on desktop where right aside shows Today Goal Card) -->
+          <div class="mobile-today-goal-strip" id="mobileTodayGoalStrip" aria-label="Target harian">
+            <span class="mobile-goal-text" id="mobileTodayGoalText">0 / 20 menit · 🔥 0 hari</span>
+            <div class="today-goal-bar">
+              <div class="today-goal-bar-fill" id="mobileTodayGoalBarFill" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <!-- Guest / Registration Wall Notice Banner (Anonymous Users) -->
+          <div class="guest-notice-banner" id="guestNoticeBanner" hidden>
+            <div class="guest-notice-icon">🌸</div>
+            <div class="guest-notice-body">
+              <div class="guest-notice-tag">Mode Pengunjung Terbatas</div>
+              <h3 class="guest-notice-title">Register &amp; buat akun untuk mendapatkan fitur lengkap!</h3>
+              <p class="guest-notice-desc">
+                Saat ini Anda menggunakan mode demo dengan fitur terbatas. Buat akun gratis untuk mengakses semua bank soal, panduan harian, dan Papan Peringkat.
+              </p>
+              <div class="guest-notice-actions">
+                <button type="button" class="btn btn-primary btn-guest-register-action" id="btnGuestRegister">
+                  ✨ Buat Akun Gratis (10 Detik)
+                </button>
+                <button type="button" class="btn btn-secondary btn-guest-login-action" id="btnGuestLogin">
+                  Sudah Punya Akun? Masuk
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1. Session Type Switcher (Quiz Mode vs Learning Mode) -->
+          <div class="session-type-toggle-container">
+            <span class="config-label">1. Pilih Jenis Latihan:</span>
+            <div class="session-type-pills">
+              <button type="button" class="type-pill-btn" id="btnTypeQuiz" data-type="quiz">
+                <span class="pill-icon">⚡</span>
+                <span class="pill-title">Mode Quiz</span>
+                <span class="pill-desc">Terima tantangan dan raih nilai penuh</span>
+              </button>
+              <button type="button" class="type-pill-btn" id="btnTypeLearning" data-type="learning">
+                <span class="pill-icon">💡</span>
+                <span class="pill-title">Mode Latihan</span>
+                <span class="pill-desc">Latihan santai pendalaman materi, bobot nilai 10%</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2. Cascading Sub-Option: Format Latihan (hidden until step 1 is selected) -->
+          <div class="format-toggle-container" id="formatToggleContainer" hidden>
+            <span class="config-label">2. Pilih Format Latihan:</span>
+            <div class="format-pills" id="formatPillsGrid">
+              <button type="button" class="format-pill-btn" id="btnFormatMcq" data-format="mcq">
+                <span class="pill-icon">🔘</span>
+                <span class="pill-title" id="mcqFormatTitle">Pilihan Ganda</span>
+                <span class="pill-desc" id="mcqFormatDesc">4 opsi bacaan cepat untuk melatih refleks mengenali</span>
+              </button>
+              <button type="button" class="format-pill-btn" id="btnFormatTyping" data-format="typing" data-guest-locked="true">
+                <span class="pill-icon">⌨️</span>
+                <span class="pill-title" id="typingFormatTitle">Ketik Cepat</span>
+                <span class="pill-desc" id="typingFormatDesc">Ketik kata/bacaan Kana & Kanji secara langsung</span>
+                <span class="teaser-lock-badge" hidden>🔒 Perlu Akun</span>
+              </button>
+              <button type="button" class="format-pill-btn" id="btnFormatBooster" data-format="booster" data-guest-locked="true" hidden>
+                <span class="pill-icon">🔗</span>
+                <span class="pill-title">Vocab Booster</span>
+                <span class="pill-desc">Pasangkan 3 arti Indonesia dengan Kana atau Kanji (1× kirim)</span>
+                <span class="teaser-lock-badge" hidden>🔒 Perlu Akun</span>
+              </button>
+              <button type="button" class="format-pill-btn" id="btnFormatSpeak" data-format="speak" hidden>
+                <span class="pill-icon">🎙️</span>
+                <span class="pill-title">Speak Aloud</span>
+                <span class="pill-desc">Baca 5 kata &amp; 3 kalimat Kana/Kanji lewat mikrofon (koreksi langsung)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2b. Cascading Sub-Option for Learning Mode -> Latihan Ketik Santai (Word vs Full Sentence) -->
+          <div class="format-toggle-container learning-typing-sub-container" id="learningTypingSubContainer" hidden>
+            <span class="config-label">2b. Pilih Tipe Latihan Ketik Santai:</span>
+            <div class="format-pills">
+              <button type="button" class="format-pill-btn" id="btnLearnTypingWord" data-learning-typing="word">
+                <span class="pill-icon">📝</span>
+                <span class="pill-title">Ketik Kosakata</span>
+                <span class="pill-desc">Latihan mengetik satu kata Kana/Kanji santai dengan audio</span>
+              </button>
+              <button type="button" class="format-pill-btn" id="btnLearnTypingSentence" data-learning-typing="sentence">
+                <span class="pill-icon">✍️</span>
+                <span class="pill-title">Ketik Kalimat Penuh</span>
+                <span class="pill-desc">Tulis Romaji kalimat penuh dari daftar audio (timer 50 dtk)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2c. Cascading Sub-Option for Learning Mode -> Vocab Booster (Kana vs Kanji) -->
+          <div class="format-toggle-container learning-booster-sub-container" id="learningBoosterSubContainer" hidden>
+            <span class="config-label">2b. Pilih Jenis Vocab Booster (Pasangkan 3 Kata):</span>
+            <div class="format-pills">
+              <button type="button" class="format-pill-btn" id="btnLearnBoosterKana" data-learning-booster="kana">
+                <span class="pill-icon">🔗</span>
+                <span class="pill-title">Vocab Booster: Kana</span>
+                <span class="pill-desc">Pasangkan 3 arti Indonesia (kiri) dengan 3 huruf Kana (kanan)</span>
+              </button>
+              <button type="button" class="format-pill-btn" id="btnLearnBoosterKanji" data-learning-booster="kanji">
+                <span class="pill-icon">🈳</span>
+                <span class="pill-title">Vocab Booster: Kanji</span>
+                <span class="pill-desc">Pasangkan 3 arti Indonesia (kiri) dengan 3 huruf Kanji (kanan)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2 (Quiz Mode): Kategori Materi as Compact Selectable Cards -->
+          <div class="drill-subconfig-bar quiz-category-box" id="quizSubconfigBox" hidden>
+            <div class="config-col select-col" style="width: 100%;">
+              <span class="config-label">2. Pilih Kategori Materi:</span>
+              <div class="quiz-category-cards-grid" id="quizCategoryCardsGrid" role="radiogroup" aria-label="Kategori Materi Quiz">
+                <button type="button" class="quiz-cat-card active" data-quiz-parent="mcq" data-mode="kanji_match" data-format="mcq" aria-checked="true">
+                  <span class="qcat-icon">🈸</span>
+                  <span class="qcat-title">Pilihan Ganda</span>
+                  <span class="qcat-desc">Padanan Kana &amp; Kalimat Rumpang</span>
+                </button>
+                <button type="button" class="quiz-cat-card" data-quiz-group="typing" data-mode="kanji_match" data-format="typing" data-guest-locked="true" aria-checked="false">
+                  <span class="qcat-icon">⌨️</span>
+                  <span class="qcat-title">Ketik Cepat</span>
+                  <span class="qcat-desc">Ketik langsung Kana/Kanji</span>
+                  <span class="teaser-lock-badge" hidden>🔒 Perlu Akun</span>
+                </button>
+                <button type="button" class="quiz-cat-card" data-quiz-group="booster" data-mode="vocab_booster_kana" data-format="booster" aria-checked="false">
+                  <span class="qcat-icon">🔗</span>
+                  <span class="qcat-title">Vocab Booster</span>
+                  <span class="qcat-desc">3 pasang • 1× kirim</span>
+                </button>
+                <button type="button" class="quiz-cat-card" data-mode="weakness_focus" data-format="mcq" data-guest-locked="true" aria-checked="false">
+                  <span class="qcat-icon">🎯</span>
+                  <span class="qcat-title">Perbaiki Skor Saya</span>
+                  <span class="qcat-desc">Salah 7 hari terakhir</span>
+                  <span class="teaser-lock-badge" hidden>🔒 Perlu Akun</span>
+                </button>
+                <button type="button" class="quiz-cat-card" data-mode="katakana_blitz" data-format="mcq" data-guest-locked="true" aria-checked="false">
+                  <span class="qcat-icon">🔤</span>
+                  <span class="qcat-title">Spesial Katakana</span>
+                  <span class="qcat-desc">Kata serapan asing</span>
+                  <span class="teaser-lock-badge" hidden>🔒 Perlu Akun</span>
+                </button>
+                <button type="button" class="quiz-cat-card" data-mode="speak_aloud" data-format="speak" aria-checked="false">
+                  <span class="qcat-icon">🎙️</span>
+                  <span class="qcat-title">Speak Aloud</span>
+                  <span class="qcat-desc">5 kata + 3 kalimat • 50/50 Kana/Kanji</span>
+                </button>
+              </div>
+              <!-- 2b. Staged Sub-Menu for Pilihan Ganda: Padanan Kana & Kalimat Rumpang -->
+              <div class="format-toggle-container quiz-mcq-sub-container" id="quizMcqSubContainer" style="margin-top:0.85rem;">
+                <span class="config-label">2b. Pilih Jenis Pilihan Ganda:</span>
+                <div class="format-pills" id="quizMcqSubGrid">
+                  <button type="button" class="format-pill-btn quiz-cat-card active" data-mode="kanji_match" data-format="mcq" aria-checked="true">
+                    <span class="pill-icon">🈸</span>
+                    <span class="pill-title qcat-title">Padanan Kana</span>
+                    <span class="pill-desc">4 opsi bacaan cepat untuk melatih refleks</span>
+                  </button>
+                  <button type="button" class="format-pill-btn quiz-cat-card" data-mode="sentence_cloze" data-format="typing" data-guest-locked="true" aria-checked="false">
+                    <span class="pill-icon">🔥</span>
+                    <span class="pill-title qcat-title">Kalimat Rumpang</span>
+                    <span class="pill-desc">Lengkapi bagian rumpang dalam kalimat • Bobot 2×</span>
+                    <span class="teaser-lock-badge" hidden>🔒 Perlu Akun</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 2b (Quiz Mode): Cascading Sub-Option for Ketik Cepat (Kosa Kata vs Kalimat Penuh) -->
+              <div class="format-toggle-container quiz-typing-sub-container" id="quizTypingSubContainer" hidden>
+                <span class="config-label">2b. Pilih Tipe Ketik Cepat:</span>
+                <div class="format-pills">
+                  <button type="button" class="format-pill-btn" id="btnQuizTypingWord" data-quiz-typing="word">
+                    <span class="pill-icon">📝</span>
+                    <span class="pill-title">Kosakata</span>
+                  </button>
+                  <button type="button" class="format-pill-btn" id="btnQuizTypingSentence" data-quiz-typing="sentence">
+                    <span class="pill-icon">✍️</span>
+                    <span class="pill-title">Kalimat Penuh</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 2c (Quiz Mode): Cascading Sub-Option for Vocab Booster (Kana vs Kanji) -->
+              <div class="format-toggle-container quiz-booster-sub-container" id="quizBoosterSubContainer" hidden>
+                <span class="config-label">2b. Pilih Jenis Vocab Booster:</span>
+                <div class="format-pills">
+                  <button type="button" class="format-pill-btn" id="btnQuizBoosterKana" data-quiz-booster="kana">
+                    <span class="pill-icon">🔗</span>
+                    <span class="pill-title">Kana</span>
+                  </button>
+                  <button type="button" class="format-pill-btn" id="btnQuizBoosterKanji" data-quiz-booster="kanji">
+                    <span class="pill-icon">🈳</span>
+                    <span class="pill-title">Kanji</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Hidden synced select for backward compatibility -->
+              <select id="drillModeSelect" class="select-input custom-select" hidden aria-hidden="true" tabindex="-1">
+                <option value="kanji_match">🈸 Tebak Bacaan Kanji & Kana (Pilihan Ganda / Ketik)</option>
+                <option value="speak_aloud">🎙️ Speak Aloud (Baca Keras 5 Kata + 3 Kalimat)</option>
+                <option value="vocab_booster_kana">🔗 Vocab Booster: Pasangkan Kana (3 Pasang • 1× Kirim)</option>
+                <option value="vocab_booster_kanji">🈳 Vocab Booster: Pasangkan Kanji (3 Pasang • 1× Kirim)</option>
+                <option value="sentence_romaji">✍️ Ketik Romaji Kalimat Penuh (Audio List • 50 dtk)</option>
+                <option value="sentence_cloze">🔥 Isi Kalimat Rumpang (Bobot Tertinggi 2× • Wajib 100%)</option>
+                <option value="weakness_focus">🎯 Perbaiki Skor Saya (7 Hari Terakhir)</option>
+                <option value="katakana_blitz">🔤 Spesial Katakana (Kata Serapan Asing)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 3. Multiselect Dropdown & Tag Cloud for Lessons 1 - 25 -->
+          <div class="lessons-selection-wrapper" id="lessonsSelectionWrapper">
+            <div class="lessons-selection-header">
+              <div class="sel-label-group">
+                <span class="config-label">3. Pilih Bab:</span>
+                <span class="badge badge-warn" id="selectedLessonsCount">0/25 Bab (Min. 1)</span>
+              </div>
+              <div class="lesson-preset-actions">
+                <button type="button" class="preset-btn" data-preset="all">Semua</button>
+                <button type="button" class="preset-btn" data-preset="1-5">1-5</button>
+                <button type="button" class="preset-btn" data-preset="6-10">6-10</button>
+                <button type="button" class="preset-btn" data-preset="11-15">11-15</button>
+                <button type="button" class="preset-btn" data-preset="16-20">16-20</button>
+                <button type="button" class="preset-btn" data-preset="21-25">21-25</button>
+                <button type="button" class="preset-btn" data-preset="clear">Reset</button>
+              </div>
+            </div>
+
+            <!-- Multiselect Dropdown (Default: None Selected) -->
+            <div class="lesson-multiselect-dropdown" id="lessonDropdown">
+              <button type="button" class="lesson-dropdown-trigger" id="lessonDropdownTrigger" aria-expanded="false" aria-haspopup="listbox">
+                <span class="dropdown-trigger-text" id="lessonDropdownText">Pilih Bab... (minimal pilih 1 bab)</span>
+                <span class="dropdown-chevron">▾</span>
+              </button>
+
+              <div class="lesson-dropdown-menu" id="lessonDropdownMenu" role="listbox" aria-multiselectable="true" hidden>
+                <div class="lesson-tile" data-lesson="1" data-desc="Perkenalkan (001–004)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="1">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 1</span>
+                  <span class="tile-desc">はじめまして — Perkenalkan (001–004)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="2" data-desc="Mulai sekarang saya mohon bantuannya (005–008)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="2">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 2</span>
+                  <span class="tile-desc">これからお世話になります — Mulai sekarang saya mohon bantuannya (005–008)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="3" data-desc="Tolong berikan saya yang ini (009–011)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="3">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 3</span>
+                  <span class="tile-desc">これをください — Tolong berikan saya yang ini (009–011)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="4" data-desc="Di sana buka sampai jam berapa? (012–016)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="4">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 4</span>
+                  <span class="tile-desc">そちらは何時までですか — Di sana buka sampai jam berapa? (012–016)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="5" data-desc="Apakah kereta ini pergi ke Koshien? (017–020)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="5">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 5</span>
+                  <span class="tile-desc">この電車は甲子園へ行きますか — Apakah kereta ini pergi ke Koshien? (017–020)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="6" data-desc="Maukah pergi bersama-sama? (021–023)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="6">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 6</span>
+                  <span class="tile-desc">一緒に行きませんか — Maukah pergi bersama-sama? (021–023)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="7" data-desc="Selamat datang (024–027)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="7">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 7</span>
+                  <span class="tile-desc">いらっしゃい — Selamat datang (024–027)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="8" data-desc="Sudah waktunya saya permisi pulang (028–031)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="8">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 8</span>
+                  <span class="tile-desc">そろそろ失礼します — Sudah waktunya saya permisi pulang (028–031)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="9" data-desc="Sayang sekali, tapi... (032–034)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="9">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 9</span>
+                  <span class="tile-desc">残念ですが — Sayang sekali, tapi... (032–034)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="10" data-desc="Apakah ada kecap ikan (nam pla)? (035–038)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="10">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 10</span>
+                  <span class="tile-desc">ナンプラーありますか — Apakah ada kecap ikan (nam pla)? (035–038)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="11" data-desc="Tolong kirim yang ini (039–042)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="11">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 11</span>
+                  <span class="tile-desc">これ、お願いします — Tolong kirim yang ini (039–042)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="12" data-desc="Bagaimana Festival Gion? (043–045)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="12">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 12</span>
+                  <span class="tile-desc">祇園祭はどうでしたか — Bagaimana Festival Gion? (043–045)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="13" data-desc="Tolong bayarnya dipisah (046–048)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="13">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 13</span>
+                  <span class="tile-desc">別々にお願いします — Tolong bayarnya dipisah (046–048)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="14" data-desc="Tolong antar sampai Midori-cho (049–052)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="14">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 14</span>
+                  <span class="tile-desc">みどり町までお願いします — Tolong antar sampai Midori-cho (049–052)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="15" data-desc="Keluarga Anda ada di mana? (053–055)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="15">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 15</span>
+                  <span class="tile-desc">ご家族は？ — Keluarga Anda ada di mana? (053–055)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="16" data-desc="Tolong ajari cara menggunakannya (056–059)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="16">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 16</span>
+                  <span class="tile-desc">使い方を教えてください — Tolong ajari cara menggunakannya (056–059)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="17" data-desc="Ada keluhan apa hari ini? (060–062)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="17">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 17</span>
+                  <span class="tile-desc">どうしましたか — Ada keluhan apa hari ini? (060–062)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="18" data-desc="Hobi Anda apa? (063–065)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="18">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 18</span>
+                  <span class="tile-desc">趣味は何ですか — Hobi Anda apa? (063–065)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="19" data-desc="Mulai besok saya diet lagi (066–068)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="19">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 19</span>
+                  <span class="tile-desc">ダイエットは明日からします — Mulai besok saya diet lagi (066–068)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="20" data-desc="Liburan musim panas bagaimana? (069–071)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="20">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 20</span>
+                  <span class="tile-desc">夏休みはどうするの — Liburan musim panas bagaimana? (069–071)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="21" data-desc="Saya juga berpikir begitu (072–074)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="21">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 21</span>
+                  <span class="tile-desc">わたしもそう思います — Saya juga berpikir begitu (072–074)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="22" data-desc="Apartemen seperti apa yang bagus? (075–077)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="22">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 22</span>
+                  <span class="tile-desc">どんなアパートがいいですか — Apartemen seperti apa yang bagus? (075–077)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="23" data-desc="Bagaimana cara pergi ke sana? (078–081)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="23">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 23</span>
+                  <span class="tile-desc">どうやって行きますか — Bagaimana cara pergi ke sana? (078–081)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="24" data-desc="Maukah membantu saya? (082–084)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="24">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 24</span>
+                  <span class="tile-desc">手伝ってくれますか — Maukah membantu saya? (082–084)</span>
+                </div>
+                <div class="lesson-tile" data-lesson="25" data-desc="Terima kasih atas segala bantuannya (085–087)" role="option" aria-selected="false" tabindex="0">
+                  <input type="checkbox" name="lessonCheck" value="25">
+                  <span class="tile-check">✔</span>
+                  <span class="tile-num">Bab 25</span>
+                  <span class="tile-desc">いろいろお世話になりました — Terima kasih atas segala bantuannya (085–087)</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Selected Lessons Tag Cloud -->
+            <div class="selected-lessons-tag-cloud" id="selectedLessonsTagCloud" aria-label="Bab terpilih"></div>
+          </div>
+
+          <!-- Guest Lessons Bucket Notice (Bab 1 - 5 only for anonymous) -->
+          <div class="guest-lessons-wrapper" id="guestLessonsWrapper" hidden>
+            <div class="guest-bucket-card" id="guestBucketCard">
+              <div class="guest-bucket-header">
+                <span class="guest-bucket-icon">📖</span>
+                <div class="guest-bucket-info">
+                  <span class="guest-bucket-title">Materi Terpilih: Bab 1 – 5 (Paket Pemula)</span>
+                  <span class="guest-bucket-sub">Mode Pengunjung otomatis disetel ke Bab 1–5</span>
+                </div>
+                <span class="badge badge-info">Bab 1–5 Aktif</span>
+              </div>
+              <p class="guest-bucket-text">
+                Pemilihan bab kustom (Bab 6–25) dikunci khusus untuk siswa terdaftar. Daftarkan akun gratis sekarang untuk membuka seluruh 25 Bab!
+              </p>
+              <button type="button" class="btn-guest-unlock-lessons" id="btnGuestUnlockLessons">
+                🔒 Buka Bab 6–25 Sekarang (Daftar Gratis) &rarr;
+              </button>
+            </div>
+          </div>
+
+          <div class="hero-quick-modes-row" id="heroQuickModesRow">
+            <span class="quick-modes-label">Mode Cepat:</span>
+            <button type="button" class="action-chip-btn btn-booster-kana-chip" id="startBoosterKanaBtn" aria-label="Booster Kana" title="Booster Kana — Pasangkan 3 arti Indonesia dengan 3 Kana (1× kirim)">
+              <span class="chip-icon chip-icon--glyph" aria-hidden="true">あ</span>
+              <span class="chip-label">Booster Kana</span>
+            </button>
+            <button type="button" class="action-chip-btn btn-booster-kanji-chip" id="startBoosterKanjiBtn" aria-label="Booster Kanji" title="Booster Kanji — Pasangkan 3 arti Indonesia dengan 3 Kanji (1× kirim)">
+              <span class="chip-icon" aria-hidden="true">🈳</span>
+              <span class="chip-label">Booster Kanji</span>
+            </button>
+            <button type="button" class="action-chip-btn btn-romaji-chip" id="startSentenceRomajiBtn" aria-label="Ketik Kalimat (50s)" title="Ketik Kalimat (50s) — Tulis Kana dari kalimat penuh transkrip audio">
+              <span class="chip-icon" aria-hidden="true">✍️</span>
+              <span class="chip-label">Kalimat</span>
+            </button>
+            <button type="button" class="action-chip-btn btn-cloze-chip" id="startClozeDrillBtn" aria-label="Kalimat Rumpang" title="Kalimat Rumpang (Bobot 2×, wajib 100%) — Mengisi kata rumpang">
+              <span class="chip-icon" aria-hidden="true">🔥</span>
+              <span class="chip-label">Rumpang</span>
+            </button>
+            <button type="button" class="action-chip-btn btn-weakness-chip" id="startWeaknessDrillBtn" aria-label="Perbaiki Skor Saya" title="Perbaiki Skor Saya — Latih kata yang salah dalam 7 hari terakhir">
+              <span class="chip-icon" aria-hidden="true">🎯</span>
+              <span class="chip-label">Perbaiki</span>
+            </button>
+            <button type="button" class="action-chip-btn btn-katakana-chip" id="startKatakanaDrillBtn" aria-label="Spesial Katakana" title="Spesial Katakana — Latihan kilat membaca huruf Katakana">
+              <span class="chip-icon chip-icon--glyph" aria-hidden="true">カ</span>
+              <span class="chip-label">Katakana</span>
+            </button>
+          </div>
+
+          <!-- Compatibility fallback triggers -->
+          <button type="button" id="startTypingDrillBtn" style="display: none;"></button>
+          <button type="button" id="startLearningModeBtn" style="display: none;"></button>
+        </div>
+
+        <!-- RIGHT COLUMN (Desktop): Sumi Summary Card + Single Primary CTA + Today's Goal + Collapsible Shortcuts -->
+        <!-- MOBILE: Collapses into Sticky Bottom Action Bar above the 64px Bottom Nav -->
+        <aside class="drill-setup-aside" aria-label="Ringkasan sesi">
+          <section class="session-summary-card" id="sessionSummaryCard">
+            <h3 class="summary-card-eyebrow">SESI ANDA</h3>
+            <dl class="summary-dl">
+              <dt>Jenis</dt><dd id="summarySessionType">Mode Quiz</dd>
+              <dt>Kategori</dt><dd id="summaryCategory">Pilihan Ganda</dd>
+              <dt>Bab</dt><dd id="summaryLessons">Belum dipilih</dd>
+              <dt>Durasi</dt><dd id="summaryDuration">20 menit · 8 soal</dd>
+            </dl>
+            <div class="mobile-sticky-summary" aria-hidden="true">
+              <span class="mobile-sticky-title" id="mobileStickyTitle">Pilihan Ganda</span>
+              <span class="mobile-sticky-sub" id="mobileStickySub">Pilih bab · 8 soal · 20 mnt</span>
+            </div>
+            <div class="hero-primary-action">
+              <button type="button" class="btn btn-primary btn-start-cta" id="startDrillBtn" disabled title="Pilih minimal 1 Bab untuk memulai">
+                <span class="btn-icon">▶</span>
+                <span id="startBtnLabel">MULAI LATIHAN</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="today-goal-card" id="todayGoalCard">
+            <h3 class="today-goal-title">Hari ini</h3>
+            <div class="today-goal-bar">
+              <div class="today-goal-bar-fill" id="todayGoalBarFill" style="width: 0%;"></div>
+            </div>
+            <span class="today-goal-text" id="todayGoalText">0 / 20 menit · streak 0 hari</span>
+          </section>
+
+          <details class="kbd-details-card" id="keyboardTipsBox">
+            <summary class="kbd-details-summary">Pintasan keyboard</summary>
+            <div class="kbd-tags" id="kbdTagsContainer">
+              <span class="kbd-chip"><kbd>1</kbd>–<kbd>4</kbd> Pilih</span>
+              <span class="kbd-chip"><kbd>Enter</kbd> Kirim</span>
+              <span class="kbd-chip"><kbd>Spasi</kbd> Suara / Balik</span>
+              <span class="kbd-chip"><kbd>R</kbd> Ulang</span>
+              <span class="kbd-chip"><kbd>M</kbd> Romaji</span>
+              <span class="kbd-chip"><kbd>T</kbd> Arti</span>
+            </div>
+          </details>
+        </aside>
+      </div>
+
+      <!-- Active Drill Arena (Hidden by default) -->
+      <div class="drill-active-container" id="drillActiveArea" hidden>
+        <!-- Top Session Bar: Timer & Combo -->
+        <div class="session-hud-bar">
+          <!-- Circular Timer Ring -->
+          <div class="timer-widget">
+            <svg width="70" height="70" viewBox="0 0 100 100" class="hud-timer-svg">
+              <circle cx="50" cy="50" r="44" class="ring-bg"></circle>
+              <circle cx="50" cy="50" r="44" class="ring-bar" id="drillTimerRingBar" style="stroke-dasharray: 276.46; stroke-dashoffset: 0;"></circle>
+            </svg>
+            <div class="hud-timer-text" id="drillTimerText">20:00</div>
+          </div>
+
+          <div class="hud-session-info">
+            <span class="hud-question-tag" id="drillQuestionNum">Soal 1 / 8</span>
+            <div class="hud-combo-wrap" id="drillComboWrap">
+              <span class="combo-label">Combo:</span>
+              <span class="combo-val" id="drillComboText">0x</span>
+            </div>
+            <span class="badge hud-lessons-badge" id="drillActiveLessonInfo">Bab 1-14</span>
+          </div>
+
+          <div class="hud-xp-box">
+            <span class="xp-val" id="drillXpText">+0 XP</span>
+          </div>
+
+          <div class="hud-controls">
+            <button type="button" class="btn btn-secondary btn-sm" id="pauseDrillBtn">
+              <span>⏸ Jeda</span>
+            </button>
+            <button type="button" class="btn btn-danger-outline btn-sm" id="finishDrillBtn">
+              <span>Keluar</span>
+            </button>
+          </div>
+          <div class="hud-linear-progress" aria-hidden="true">
+            <div class="hud-linear-progress-fill" id="drillLinearProgressBar" style="width: 12.5%;"></div>
+          </div>
+        </div>
+
+        <!-- In-Drill Reading Options Bar (Hidden automatically in Rumpang/Cloze mode) -->
+        <div class="drill-display-bar" id="drillDisplayBar">
+          <span class="drill-disp-label">👁️ Opsi Tampilan:</span>
+          <div class="drill-disp-toggles">
+            <button type="button" class="hud-toggle-pill active" id="drillHudToggleRomajiBtn" title="Tampilkan / Sembunyikan Romaji [M]">
+              <span class="hud-pill-icon">🔤</span>
+              <span class="hud-pill-title">Romaji:</span>
+              <strong class="state-txt">ON</strong>
+            </button>
+            <button type="button" class="hud-toggle-pill active" id="drillHudToggleTransBtn" title="Tampilkan / Sembunyikan Terjemahan [T]">
+              <span class="hud-pill-icon">🌐</span>
+              <span class="hud-pill-title">Arti:</span>
+              <strong class="state-txt">ON</strong>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dynamic Card Drill Container -->
+        <div class="drill-card-wrap" id="drillCardContainer">
+          <!-- Generated dynamically by drills.js -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: TRANSCRIPT EXPLORER ==================== -->
+    <section class="tab-panel" id="tab-explorer">
+      <div id="explorerContainer">
+        <!-- Rendered by explorer.js -->
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SCORECARD & PROGRESS ==================== -->
+    <section class="tab-panel" id="tab-scorecard">
+      <div class="progress-subtabs" id="progressSubtabs" role="tablist" aria-label="Bagian progres">
+        <button type="button" role="tab" class="progress-subtab-btn active" data-subtab="summary" aria-selected="true">Ringkasan</button>
+        <button type="button" role="tab" class="progress-subtab-btn" data-subtab="lessons" aria-selected="false">Per bab</button>
+        <button type="button" role="tab" class="progress-subtab-btn" data-subtab="advisor" aria-selected="false">AI Advisor</button>
+      </div>
+      <div id="aiAdvisorContainer" data-progress-panel="advisor" hidden>
+        <!-- Rendered by ai-advisor.js -->
+      </div>
+      <div id="scorecardContainer">
+        <!-- Rendered by scorecard.js -->
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: REPETISI KATA LEMAH ==================== -->
+    <section class="tab-panel" id="tab-weakness">
+      <div id="weaknessContainer">
+        <!-- Rendered by weakness.js -->
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: PAPAN PERINGKAT (LEADERBOARD) ==================== -->
+    <section class="tab-panel" id="tab-leaderboard">
+      <div class="leaderboard-header-card">
+        <div>
+          <h2 style="margin:0;font-size:1.35rem;">🏆 Papan Peringkat</h2>
+        </div>
+        <div class="leaderboard-filter-pills">
+          <button type="button" class="lb-filter-btn active" id="lbFilterAll">Sepanjang Waktu</button>
+          <button type="button" class="lb-filter-btn" id="lbFilterWeek">Minggu Ini</button>
+          <button type="button" class="lb-filter-btn lb-guide-toggle-btn" id="btnLbScoreGuide" aria-expanded="false" aria-controls="lbScoreGuideCard">ℹ️ Cara Hitung Skor</button>
+        </div>
+      </div>
+
+      <div id="lbScoreGuideSlot"></div>
+
+      <div class="leaderboard-table-wrap">
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th>Peringkat</th>
+              <th>Peserta</th>
+              <th>Total Skor</th>
+              <th>Level</th>
+              <th>Total XP</th>
+              <th>Streak</th>
+              <th>Penguasaan &amp; Menit/Mgg</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboardTableBody">
+            <tr>
+              <td colspan="7" class="lb-empty-state">Buka tab ini untuk memuat papan peringkat...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: DASHBOARD SENSEI (ADMIN) ==================== -->
+    <section class="tab-panel" id="tab-admin">
+      <div class="admin-header-card">
+        <div>
+          <h2 style="margin:0;font-size:1.35rem;">🎓 Dashboard Guru &amp; Manajemen Siswa</h2>
+          <p style="margin:0.3rem 0 0;font-size:0.86rem;color:var(--text-muted);">
+            Pantau statistik kelas, status murid terdaftar, dan progres pembelajaran secara menyeluruh.
+          </p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btnRefreshAdminData">🔄 Muat Ulang Data</button>
+      </div>
+
+      <!-- Overview Statistics Grid -->
+      <div class="admin-overview-grid" id="adminOverviewGrid">
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Total Pengguna</span>
+          <span class="admin-stat-val" id="adminStatTotalUsers">0</span>
+        </div>
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Siswa Terverifikasi</span>
+          <span class="admin-stat-val" id="adminStatVerifiedStudents">0</span>
+        </div>
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Aktif Minggu Ini</span>
+          <span class="admin-stat-val" id="adminStatActiveWeekly">0</span>
+        </div>
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Total Menit Latihan</span>
+          <span class="admin-stat-val" id="adminStatTotalDrillMinutes">0 mnt</span>
+        </div>
+        <div class="admin-stat-card">
+          <span class="admin-stat-label">Kartu Dikuasai</span>
+          <span class="admin-stat-val" id="adminStatCardsMastered">0</span>
+        </div>
+      </div>
+
+      <!-- Controls & Search -->
+      <div class="admin-controls-bar">
+        <input type="search" class="admin-search-input" id="adminStudentSearch" placeholder="🔍 Cari siswa berdasarkan nama atau email..." />
+        <span style="font-size:0.82rem;color:var(--text-muted);" id="adminStudentCountLabel">Menampilkan siswa...</span>
+      </div>
+
+      <!-- Student Roster Table -->
+      <div class="leaderboard-table-wrap">
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th>Siswa</th>
+              <th>Email</th>
+              <th>Peran (Role)</th>
+              <th>Status Verifikasi</th>
+              <th>Level &amp; XP</th>
+              <th>Kartu / Menit</th>
+              <th>Aksi Guru</th>
+            </tr>
+          </thead>
+          <tbody id="adminStudentsTableBody">
+            <tr>
+              <td colspan="7" class="lb-empty-state">Memuat data siswa...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: KANA WRITING COMPANION ==================== -->
+    <section class="tab-panel" id="tab-kana">
+      <div id="kanaCompanionRoot"></div>
+    </section>
+
+  </main>
+
+  <!-- Admin: Student Detail Modal -->
+  <dialog id="adminStudentDetailModal" class="app-modal">
+    <div class="modal-card" style="max-width:680px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:1rem;">
+        <div>
+          <span class="celebration-badge" id="adminDetailAvatarBadge">🌸</span>
+          <h2 class="modal-title" id="adminDetailNickname" style="margin:0.2rem 0 0;font-size:1.3rem;">Detail Siswa</h2>
+          <p class="modal-sub" id="adminDetailEmail" style="margin:0.2rem 0 0;font-size:0.84rem;color:var(--text-muted);"></p>
+        </div>
+        <button type="button" class="auth-modal-close" id="btnCloseAdminDetailModal" style="position:static;">&times;</button>
+      </div>
+
+      <div class="student-detail-grid" id="adminDetailStatsGrid">
+        <!-- Rendered dynamically -->
+      </div>
+
+      <div style="margin-top:1.2rem;">
+        <h3 style="font-size:0.95rem;margin:0 0 0.5rem;">Penguasaan Tahap SRS (Kartu Membaca)</h3>
+        <div class="stage-breakdown-row" id="adminDetailStageBreakdown"></div>
+      </div>
+
+      <div style="margin-top:1.2rem;">
+        <h3 style="font-size:0.95rem;margin:0 0 0.5rem;">Kata / Kalimat yang Sering Salah</h3>
+        <div id="adminDetailWeakList" style="max-height:160px;overflow-y:auto;font-size:0.85rem;line-height:1.5;"></div>
+      </div>
+
+      <div class="modal-actions-row" style="margin-top:1.5rem;">
+        <button type="button" class="btn btn-secondary" id="btnCloseAdminDetailBtn" style="flex:1;">Tutup</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Session Complete Celebration Modal -->
+  <dialog id="sessionCompleteModal" class="app-modal celebration-modal">
+    <div class="modal-card">
+      <div class="celebration-header">
+        <span class="celebration-badge">お疲れ様でした！</span>
+        <h2 class="modal-title">Sesi 20 Menit Selesai! 🎉</h2>
+        <p class="modal-sub">Kerja luar biasa! Otak Anda telah menyerap repetisi membaca hari ini.</p>
+      </div>
+
+      <div class="session-results-grid">
+        <div class="res-box">
+          <span class="res-label" id="sessionDurationLabel">Durasi Belajar:</span>
+          <span class="res-val" id="sessionDurationResult">20 menit 0 detik</span>
+        </div>
+        <div class="res-box">
+          <span class="res-label" id="sessionCardsLabel">Jawaban Benar:</span>
+          <span class="res-val" id="sessionCardsResult">20 kartu</span>
+        </div>
+        <div class="res-box">
+          <span class="res-label" id="sessionScoreLabel">Skor Sesi:</span>
+          <span class="res-val highlight-green" id="sessionAccuracyResult">95%</span>
+        </div>
+        <div class="res-box">
+          <span class="res-label">XP Diperoleh:</span>
+          <span class="res-val highlight-gold" id="sessionXpResult">+260 XP</span>
+        </div>
+      </div>
+
+      <!-- Per-Lesson Question Bank Coverage & Score Summary -->
+      <div class="session-coverage-summary" id="sessionCoverageSummary"></div>
+
+      <div class="healthy-rest-advice">
+        <span class="rest-icon">🍵</span>
+        <p><strong>Tips Pembelajaran Bite-sized:</strong> Beristirahatlah sejenak dan biarkan ingatan Anda mengendap. Hindari belajar terlalu lama tanpa jeda agar daya ingat jangka panjang (long-term memory) tetap optimal!</p>
+      </div>
+
+      <div class="modal-actions-row">
+        <button type="button" class="btn btn-secondary" id="closeSessionModalBtn">Tutup & Istirahat</button>
+        <button type="button" class="btn btn-primary" id="viewScorecardFromModalBtn">Lihat Scorecard Progres &rarr;</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modular Scripts -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

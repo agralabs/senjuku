@@ -1,0 +1,15 @@
+/* Senjuku Nihongo — Modular CSS Entrypoint (Zero-Build Native @layer) */
+@layer base, components, themes, overrides;
+
+@import url("./css/base.css") layer(base);
+@import url("./css/header.css") layer(components);
+@import url("./css/drills.css") layer(components);
+@import url("./css/explorer.css") layer(components);
+@import url("./css/scorecard.css") layer(components);
+@import url("./css/modals.css") layer(components);
+@import url("./css/drills-extended.css") layer(components);
+
+/* Semantic score highlight utility (kept in entry for direct compatibility) */
+@layer components {
+  .highlight-red { color: var(--accent-red, #dc2626); font-weight: 700; }
+}

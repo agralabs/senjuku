@@ -1,0 +1,145 @@
+/* ===================================================================
+   きらきら日本語 (KiraKira Nihongo) - Design System & Modern Stylesheet
+   Focus: 10-Minute Daily Reading Drill, Furigana Ruby Modes, SRS Analytics
+   =================================================================== */
+
+:root {
+  /* Color Palette - Dark Nuance Theme (Deep Black, Dark Red / Wine, Slate Grey, and Royal Blue) */
+  --bg-primary: #07090e;         /* Pitch Obsidian Black */
+  --bg-secondary: #0c1018;       /* Deep Charcoal Black */
+  --bg-card: #121722;            /* Refined Slate-Grey Surface */
+  --bg-card-hover: #182030;      /* Elevated Slate-Grey Hover */
+  --bg-input: #090d14;           /* Deep Black Input Field */
+  --bg-accent-soft: rgba(59, 130, 246, 0.12); /* Subtle Royal Blue Tint */
+
+  --border-subtle: #1e2638;      /* Precise Dark Grey Border */
+  --border-focus: #3b82f6;       /* Electric Royal Blue Focus */
+  --border-accent: #991b1b;      /* Balanced Dark Red Accent */
+
+  --text-main: #f8fafc;          /* Bright Crisp White */
+  --text-muted: #94a3b8;         /* Balanced Slate Grey */
+  --text-faint: #64748b;         /* Muted Charcoal Grey */
+  --text-inverse: #07090e;
+
+  /* Brand Accents — Dark Red, Royal Blue, Steel Grey & Obsidian Nuance */
+  --accent-red-banner: #30080d;  /* Dark Wine / Oxblood Banner */
+  --accent-red-dark: #7f1d1d;    /* Deep Crimson */
+  --accent-red: #dc2626;         /* Vibrant Ruby Red */
+  --accent-red-hover: #b91c1c;
+  --accent-rose: #dc2626;
+  --accent-indigo: #2563eb;      /* Royal Blue */
+  --accent-indigo-hover: #1d4ed8;
+  --accent-sky: #60a5fa;         /* Sky Blue */
+  --accent-purple: #1d4ed8;
+  --accent-emerald: #10b981;
+  --accent-amber: #f59e0b;
+
+  /* Furigana & Japanese Text Nuance */
+  --ruby-color: #f87171;
+  --kanji-color: #f8fafc;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.58);
+  --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.72);
+  --shadow-glow: 0 0 24px rgba(37, 99, 235, 0.32);
+
+  /* Fonts */
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-japanese: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Yu Gothic', Meiryo, sans-serif;
+
+  /* Radius & Transitions */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+  --transition-fast: 0.15s ease;
+  --transition-normal: 0.25s ease;
+}
+
+body.light-theme {
+  /* Color Palette - Light Theme (Editorial Japanese: Architectural Grey Canvas + Crisp White Cards + Dark Red Banner + Sumi Black + Deep Royal Blue) */
+  --bg-primary: #f2f4f7;
+  --bg-secondary: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f5f9;
+  --bg-input: #ffffff;
+  --bg-accent-soft: rgba(30, 64, 175, 0.07);
+
+  --border-subtle: #dde3ec;
+  --border-focus: #1e40af;
+  --border-accent: #8b1523;
+
+  --text-main: #111827;
+  --text-muted: #475569;
+  --text-faint: #64748b;
+  --text-inverse: #ffffff;
+
+  --accent-red-banner: #5c0f18;
+  --accent-red-dark: #7f1d1d;
+  --accent-indigo: #1e40af;
+  --accent-indigo-hover: #1e3a8a;
+  --accent-red: #8b1523;
+  --accent-red-hover: #6b101b;
+  --accent-rose: #991b1b;
+  --accent-emerald: #166534;
+  --accent-amber: #92400e;
+  --accent-sky: #1e40af;
+  --accent-purple: #1e3a8a;
+
+  --ruby-color: #991b1b;
+  --kanji-color: #111827;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.09);
+  --shadow-glow: 0 4px 14px rgba(30, 64, 175, 0.22);
+}
+
+/* Base Reset & Typography */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-primary);
+  color: var(--text-main);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Japanese Characters Typography */
+ruby, rt, .large-kanji, .chip-char, .dialogue-text-ja, .w-kanji, .w-kana {
+  font-family: var(--font-japanese);
+}
+
+/* Helper Utilities */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
