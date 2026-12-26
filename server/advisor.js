@@ -175,11 +175,13 @@ function getCategoryLabel(category, locale = 'id') {
 // --- Layer 2: Zero-PII Server-Side Analytics Aggregator ---
 
 // Aggregate zero-PII learner progress, SRS performance, and timing analytics for AI coaching
-export function buildAdvisorContext(db, userId, locale = 'id') {
+export async function buildAdvisorContext(db, userId, locale = 'id') {
   const normLocale = locale === 'en' ? 'en' : 'id';
-  const progress = getUserPrivateProgress(db, userId);
-  const srsCards = getUserSrsCards(db, userId);
-  const logs = getRecentActivityLogs(db, userId, 30, 500);
+  const [progress, srsCards, logs] = await Promise.all([
+    getUserPrivateProgress(db, userId),
+    getUserSrsCards(db, userId),
+    getRecentActivityLogs(db, userId, 30, 500)
+  ]);
   const nowMs = Date.now();
 
   // 1. Overview & Mastery Breakdown
@@ -510,16 +512,16 @@ function getSecondsUntilMidnight(now = Date.now()) {
 }
 
 // Compute user's daily AI Advisor quota usage and remaining generations
-function getUserDailyQuota(db, userId, now = Date.now()) {
+async function getUserDailyQuota(db, userId, now = Date.now()) {
   const dateKey = getUsageDateKey(now);
-  const usedToday = getAdvisorDailyUsage(db, userId, dateKey);
+  const usedToday = await getAdvisorDailyUsage(db, userId, dateKey);
   const remainingToday = Math.max(0, MAX_DAILY_GENERATIONS - usedToday);
   return { dateKey, dailyLimit: MAX_DAILY_GENERATIONS, usedToday, remainingToday };
 }
 
-// Enforce 60s refresh cooldown and 3x/day persistent SQLite quota
-function checkAdvisorRateLimit(db, userId, forceRefresh, now = Date.now()) {
-  const quota = getUserDailyQuota(db, userId, now);
+// Enforce 60s refresh cooldown and 3x/day persistent MariaDB quota
+async function checkAdvisorRateLimit(db, userId, forceRefresh, now = Date.now()) {
+  const quota = await getUserDailyQuota(db, userId, now);
   if (quota.usedToday >= MAX_DAILY_GENERATIONS) {
     return {
       allowed: false,
@@ -544,10 +546,10 @@ function checkAdvisorRateLimit(db, userId, forceRefresh, now = Date.now()) {
   return { allowed: true, retryAfterSec: 0, reason: null, quota };
 }
 
-// Record a fresh AI Advisor generation in memory cooldown and SQLite daily quota
-function recordAdvisorCall(db, userId, now = Date.now()) {
+// Record a fresh AI Advisor generation in memory cooldown and MariaDB daily quota
+async function recordAdvisorCall(db, userId, now = Date.now()) {
   const dateKey = getUsageDateKey(now);
-  const usedToday = incrementAdvisorDailyUsage(db, userId, dateKey, new Date(now).toISOString());
+  const usedToday = await incrementAdvisorDailyUsage(db, userId, dateKey, new Date(now).toISOString());
   userLastRefresh.set(userId, now);
   return {
     dailyLimit: MAX_DAILY_GENERATIONS,
@@ -557,12 +559,14 @@ function recordAdvisorCall(db, userId, now = Date.now()) {
 }
 
 // Return AI Advisor availability, cached report (if any), and current quota status
-export function getAdvisorStatus(db, userId, locale = 'id') {
+export async function getAdvisorStatus(db, userId, locale = 'id') {
   const normLocale = locale === 'en' ? 'en' : 'id';
   const config = getAdvisorConfig();
-  const ctx = buildAdvisorContext(db, userId, normLocale);
-  const cached = getAdvisorCache(db, userId, normLocale);
-  const quota = getUserDailyQuota(db, userId);
+  const [ctx, cached, quota] = await Promise.all([
+    buildAdvisorContext(db, userId, normLocale),
+    getAdvisorCache(db, userId, normLocale),
+    getUserDailyQuota(db, userId)
+  ]);
 
   let cachedAdvice = null;
   let cachedAt = null;
@@ -605,11 +609,11 @@ export async function generateAdvisorReport(db, userId, options = {}, deps = {})
   const now = typeof deps.now === 'number' ? deps.now : Date.now();
   const config = getAdvisorConfig();
 
-  const ctx = buildAdvisorContext(db, userId, locale);
+  const ctx = await buildAdvisorContext(db, userId, locale);
 
   // Insufficient-data guard: never call Gemini on empty accounts
   if (!ctx.hasEnoughData) {
-    const quota = getUserDailyQuota(db, userId, now);
+    const quota = await getUserDailyQuota(db, userId, now);
     return {
       httpStatus: 200,
       payload: {
@@ -629,15 +633,15 @@ export async function generateAdvisorReport(db, userId, options = {}, deps = {})
     };
   }
 
-  // Check SQLite cache first (unless forceRefresh)
+  // Check MariaDB cache first (unless forceRefresh)
   if (!forceRefresh) {
-    const cached = getAdvisorCache(db, userId, locale);
+    const cached = await getAdvisorCache(db, userId, locale);
     if (cached && cached.data_fingerprint === ctx.dataFingerprint) {
       const ageMs = now - Date.parse(cached.created_at);
       if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < config.cacheTtlMs) {
         try {
           const cachedAdvice = JSON.parse(cached.advice_json);
-          const quota = getUserDailyQuota(db, userId, now);
+          const quota = await getUserDailyQuota(db, userId, now);
           return {
             httpStatus: 200,
             payload: {
@@ -662,7 +666,7 @@ export async function generateAdvisorReport(db, userId, options = {}, deps = {})
   }
 
   // Enforce per-user daily limit (3x/day) & refresh cooldown
-  const rate = checkAdvisorRateLimit(db, userId, forceRefresh, now);
+  const rate = await checkAdvisorRateLimit(db, userId, forceRefresh, now);
   if (!rate.allowed) {
     const msg = rate.reason === 'cooldown'
       ? (locale === 'en'
@@ -686,7 +690,7 @@ export async function generateAdvisorReport(db, userId, options = {}, deps = {})
   }
 
   // Count this fresh generation against user's 3x/day quota
-  const updatedQuota = recordAdvisorCall(db, userId, now);
+  const updatedQuota = await recordAdvisorCall(db, userId, now);
 
   let finalAdvice = null;
   let source = 'rule-based-fallback';
@@ -718,7 +722,7 @@ export async function generateAdvisorReport(db, userId, options = {}, deps = {})
   }
 
   const generatedAt = new Date(now).toISOString();
-  upsertAdvisorCache(db, {
+  await upsertAdvisorCache(db, {
     userId,
     locale,
     dataFingerprint: ctx.dataFingerprint,

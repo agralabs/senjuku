@@ -1,4 +1,22 @@
 services:
+  mariadb:
+    image: mariadb:11
+    container_name: senjuku-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_change_me}
+      MARIADB_DATABASE: ${DB_NAME:-senjuku}
+      MARIADB_USER: ${DB_USER:-senjuku}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-change_me_strong_password}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - senjuku_mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   senjuku-nihongo:
     build:
       context: .
@@ -6,13 +24,20 @@ services:
     image: senjuku-nihongo:latest
     container_name: senjuku-nihongo
     restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
     ports:
       - "${HOST_PORT:-3000}:3000"
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
-      DB_PATH: /data/senjuku.db
+      DB_HOST: ${DB_HOST:-mariadb}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_USER: ${DB_USER:-senjuku}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me_strong_password}
+      DB_NAME: ${DB_NAME:-senjuku}
       TTS_CACHE_DIR: /data/tts-cache
       BASE_URL: ${BASE_URL:-http://localhost:3000}
       # Default Admin (override before first boot)
@@ -39,4 +64,5 @@ services:
       - senjuku_data:/data
 
 volumes:
+  senjuku_mariadb:
   senjuku_data:

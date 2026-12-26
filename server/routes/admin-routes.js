@@ -10,7 +10,8 @@
 import {
   getAdminOverview,
   getAdminStudentsList,
-  getStudentDetailForAdmin
+  getStudentDetailForAdmin,
+  toMariaDateTime
 } from '../db.js';
 import { sendVerificationEmail } from '../mailer.js';
 import {
@@ -35,8 +36,8 @@ const ALLOWED_MANAGEABLE_ROLES = new Set(['student', 'teacher', 'admin']);
  * @param {any} db
  * @param {string[]} allowedRoles
  */
-function requireRole(req, res, db, allowedRoles) {
-  const auth = getAuthenticatedUser(req, db);
+async function requireRole(req, res, db, allowedRoles) {
+  const auth = await getAuthenticatedUser(req, db);
   if (!auth || !allowedRoles.includes(auth.user.role)) {
     sendJson(res, 403, { error: 'Akses ditolak. Fitur ini khusus untuk Admin / Guru.' });
     return null;
@@ -54,33 +55,33 @@ export async function handleAdminRoutes({ req, res, parsedUrl, method, pathname,
 
   // GET /api/admin/overview (Admin & Teacher)
   if (method === 'GET' && pathname === '/api/admin/overview') {
-    const auth = requireRole(req, res, db, ['admin', 'teacher']);
+    const auth = await requireRole(req, res, db, ['admin', 'teacher']);
     if (!auth) return true;
-    const overview = getAdminOverview(db);
+    const overview = await getAdminOverview(db);
     sendJson(res, 200, { ok: true, overview });
     return true;
   }
 
   // GET /api/admin/students (Admin sees all users; Teacher sees students only)
   if (method === 'GET' && pathname === '/api/admin/students') {
-    const auth = requireRole(req, res, db, ['admin', 'teacher']);
+    const auth = await requireRole(req, res, db, ['admin', 'teacher']);
     if (!auth) return true;
     const search = parsedUrl.searchParams.get('search') || '';
     const limit = Math.min(100, Math.max(1, parseInt(parsedUrl.searchParams.get('limit') || '50', 10)));
     const offset = Math.max(0, parseInt(parsedUrl.searchParams.get('offset') || '0', 10));
     const studentsOnly = auth.user.role === 'teacher';
-    const students = getAdminStudentsList(db, { search, limit, offset, studentsOnly });
+    const students = await getAdminStudentsList(db, { search, limit, offset, studentsOnly });
     sendJson(res, 200, { ok: true, students, total: students.length });
     return true;
   }
 
   // GET /api/admin/students/:id/detail (Admin sees all; Teacher sees students only)
   if (method === 'GET' && pathname.startsWith('/api/admin/students/') && pathname.endsWith('/detail')) {
-    const auth = requireRole(req, res, db, ['admin', 'teacher']);
+    const auth = await requireRole(req, res, db, ['admin', 'teacher']);
     if (!auth) return true;
     const parts = pathname.split('/');
     const studentId = parts[parts.length - 2];
-    const detail = getStudentDetailForAdmin(db, studentId, { studentsOnly: auth.user.role === 'teacher' });
+    const detail = await getStudentDetailForAdmin(db, studentId, { studentsOnly: auth.user.role === 'teacher' });
     if (!detail) {
       sendJson(res, 404, { error: 'Siswa tidak ditemukan.' });
       return true;
@@ -94,17 +95,15 @@ export async function handleAdminRoutes({ req, res, parsedUrl, method, pathname,
   }
 
   // POST /api/admin/students/:id/action
-  // - Teacher: may resend_verification / verify_manual on student accounts only
-  // - Admin: may perform all actions including change_role & toggle_active (cannot self-demote/self-disable)
   if (method === 'POST' && pathname.startsWith('/api/admin/students/') && pathname.endsWith('/action')) {
-    const auth = requireRole(req, res, db, ['admin', 'teacher']);
+    const auth = await requireRole(req, res, db, ['admin', 'teacher']);
     if (!auth) return true;
     const parts = pathname.split('/');
     const studentId = parts[parts.length - 2];
     const body = await readJsonBody(req);
     const action = body.action;
 
-    const student = db.prepare('SELECT id, email, nickname, role, is_verified, is_active FROM users WHERE id = ?').get(studentId);
+    const student = await db.queryOne('SELECT id, email, nickname, role, is_verified, is_active FROM users WHERE id = ?', [studentId]);
     if (!student) {
       sendJson(res, 404, { error: 'Siswa tidak ditemukan.' });
       return true;
@@ -119,7 +118,7 @@ export async function handleAdminRoutes({ req, res, parsedUrl, method, pathname,
     }
 
     if (action === 'resend_verification') {
-      const emailLimit = checkVerificationEmailLimit(db, student.email);
+      const emailLimit = await checkVerificationEmailLimit(db, student.email);
       if (!emailLimit.allowed) {
         sendJson(res, 429, {
           error: `Batas pengiriman email verifikasi tercapai (maksimal ${VERIFY_EMAIL_MAX_PER_24H}× per 24 jam). Coba lagi dalam ${formatWaitDuration(emailLimit.retryAfterMs)}.`,
@@ -128,9 +127,9 @@ export async function handleAdminRoutes({ req, res, parsedUrl, method, pathname,
         return true;
       }
       const token = generateToken(32);
-      const expiresAt = new Date(Date.now() + VERIFY_TTL_HOURS * 60 * 60 * 1000).toISOString();
-      db.prepare('DELETE FROM verification_tokens WHERE user_id = ?').run(studentId);
-      db.prepare('INSERT INTO verification_tokens (token, user_id, expires_at) VALUES (?, ?, ?)').run(token, studentId, expiresAt);
+      const expiresAt = toMariaDateTime(Date.now() + VERIFY_TTL_HOURS * 60 * 60 * 1000);
+      await db.execute('DELETE FROM verification_tokens WHERE user_id = ?', [studentId]);
+      await db.execute('INSERT INTO verification_tokens (token, user_id, expires_at) VALUES (?, ?, ?)', [token, studentId, expiresAt]);
       const verifyUrl = `${getBaseUrl(req)}/verify.html?token=${token}`;
 
       let sent = false;
@@ -140,14 +139,14 @@ export async function handleAdminRoutes({ req, res, parsedUrl, method, pathname,
       } catch (e) {
         console.warn('[Admin resend error]', e instanceof Error ? e.message : e);
       }
-      recordVerificationEmailSent(db, student.email);
+      await recordVerificationEmailSent(db, student.email);
       sendJson(res, 200, { ok: true, sent, verifyUrl });
       return true;
     }
 
     if (action === 'verify_manual' || action === 'verify_now') {
-      db.prepare("UPDATE users SET is_verified = 1, updated_at = datetime('now') WHERE id = ?").run(studentId);
-      db.prepare('DELETE FROM verification_tokens WHERE user_id = ?').run(studentId);
+      await db.execute('UPDATE users SET is_verified = 1, updated_at = NOW() WHERE id = ?', [studentId]);
+      await db.execute('DELETE FROM verification_tokens WHERE user_id = ?', [studentId]);
       sendJson(res, 200, { ok: true, message: 'Akun siswa berhasil diaktivasi secara manual.' });
       return true;
     }
@@ -162,9 +161,9 @@ export async function handleAdminRoutes({ req, res, parsedUrl, method, pathname,
         return true;
       }
       const newActive = student.is_active ? 0 : 1;
-      db.prepare("UPDATE users SET is_active = ?, updated_at = datetime('now') WHERE id = ?").run(newActive, studentId);
+      await db.execute('UPDATE users SET is_active = ?, updated_at = NOW() WHERE id = ?', [newActive, studentId]);
       if (newActive === 0) {
-        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(studentId);
+        await db.execute('DELETE FROM sessions WHERE user_id = ?', [studentId]);
       }
       sendJson(res, 200, { ok: true, isActive: newActive });
       return true;
@@ -181,7 +180,7 @@ export async function handleAdminRoutes({ req, res, parsedUrl, method, pathname,
       }
       const requestedRole = String(body.role || 'student').trim().toLowerCase();
       const newRole = ALLOWED_MANAGEABLE_ROLES.has(requestedRole) ? requestedRole : 'student';
-      db.prepare("UPDATE users SET role = ?, updated_at = datetime('now') WHERE id = ?").run(newRole, studentId);
+      await db.execute('UPDATE users SET role = ?, updated_at = NOW() WHERE id = ?', [newRole, studentId]);
       sendJson(res, 200, { ok: true, role: newRole });
       return true;
     }

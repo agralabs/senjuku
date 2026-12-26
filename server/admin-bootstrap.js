@@ -19,13 +19,13 @@ const DEFAULT_ADMIN_PASSWORD = 'AdminSenjuku123!';
  *   - ADMIN_FORCE_CHANGE_PASSWORD    : '1' to force change on first login, '0' to disable
  *                                      (defaults to '1' when using fallback password, '0' when custom)
  */
-export function bootstrapDefaultAdmin(db) {
+export async function bootstrapDefaultAdmin(db) {
   if (String(process.env.DISABLE_ADMIN_AUTO_SEED || '').trim() === '1') {
     return null;
   }
 
-  const adminRow = db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'").get();
-  if (adminRow && adminRow.cnt > 0) {
+  const adminRow = await db.queryOne("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'");
+  if (adminRow && Number(adminRow.cnt) > 0) {
     return null;
   }
 
@@ -40,17 +40,17 @@ export function bootstrapDefaultAdmin(db) {
     ? 1
     : (forceEnv === '0' ? 0 : (usedFallbackPassword ? 1 : 0));
 
-  const existing = db.prepare('SELECT id, email, nickname FROM users WHERE email = ? OR nickname = ?').get(email, nickname);
+  const existing = await db.queryOne('SELECT id, email, nickname FROM users WHERE email = ? OR nickname = ?', [email, nickname]);
   if (existing) {
-    db.prepare(`
+    await db.execute(`
       UPDATE users
       SET role = 'admin',
           is_verified = 1,
           is_active = 1,
           must_change_password = ?,
-          updated_at = datetime('now')
+          updated_at = NOW()
       WHERE id = ?
-    `).run(mustChangePassword, existing.id);
+    `, [mustChangePassword, existing.id]);
 
     return {
       email: existing.email,
@@ -64,25 +64,20 @@ export function bootstrapDefaultAdmin(db) {
   const userId = crypto.randomUUID();
   const passwordHash = hashPassword(rawPassword);
 
-  db.exec('BEGIN');
-  try {
-    db.prepare(`
+  await db.transaction(async (tx) => {
+    await tx.execute(`
       INSERT INTO users (
         id, email, nickname, password_hash, role, membership_tier,
         is_verified, is_active, must_change_password
       )
       VALUES (?, ?, ?, ?, 'admin', 'pro', 1, 1, ?)
-    `).run(userId, email, nickname, passwordHash, mustChangePassword);
+    `, [userId, email, nickname, passwordHash, mustChangePassword]);
 
-    db.prepare(`
-      INSERT OR IGNORE INTO user_progress (user_id, xp, level)
+    await tx.execute(`
+      INSERT IGNORE INTO user_progress (user_id, xp, level)
       VALUES (?, 0, 1)
-    `).run(userId);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+    `, [userId]);
+  });
 
   return {
     email,

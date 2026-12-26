@@ -26,7 +26,7 @@ import {
 export async function handleProfileProgressRoutes({ req, res, parsedUrl, method, pathname, db }) {
   // PATCH /api/profile
   if (method === 'PATCH' && pathname === '/api/profile') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     if (!auth) {
       sendJson(res, 401, { error: 'Silakan login terlebih dahulu.' });
       return true;
@@ -44,7 +44,7 @@ export async function handleProfileProgressRoutes({ req, res, parsedUrl, method,
         sendJson(res, 400, { error: 'Nickname harus 2–24 karakter.' });
         return true;
       }
-      const conflict = db.prepare('SELECT id FROM users WHERE nickname = ? AND id != ?').get(nextNick, auth.user.id);
+      const conflict = await db.queryOne('SELECT id FROM users WHERE nickname = ? AND id != ?', [nextNick, auth.user.id]);
       if (conflict) {
         sendJson(res, 409, { error: 'Nickname sudah dipakai pengguna lain.' });
         return true;
@@ -64,11 +64,11 @@ export async function handleProfileProgressRoutes({ req, res, parsedUrl, method,
       membershipTier = body.membershipTier;
     }
 
-    db.prepare(`
+    await db.execute(`
       UPDATE users
-      SET nickname = ?, avatar_emoji = ?, bio = ?, membership_tier = ?, updated_at = datetime('now')
+      SET nickname = ?, avatar_emoji = ?, bio = ?, membership_tier = ?, updated_at = NOW()
       WHERE id = ?
-    `).run(nickname, avatarEmoji, bio, membershipTier, auth.user.id);
+    `, [nickname, avatarEmoji, bio, membershipTier, auth.user.id]);
 
     sendJson(res, 200, {
       ok: true,
@@ -79,19 +79,19 @@ export async function handleProfileProgressRoutes({ req, res, parsedUrl, method,
 
   // GET /api/progress/me
   if (method === 'GET' && pathname === '/api/progress/me') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     if (!auth) {
       sendJson(res, 401, { error: 'Autentikasi diperlukan untuk melihat progres pribadi.' });
       return true;
     }
-    const progress = getUserPrivateProgress(db, auth.user.id);
+    const progress = await getUserPrivateProgress(db, auth.user.id);
     sendJson(res, 200, { ok: true, progress });
     return true;
   }
 
   // POST /api/progress/sync
   if (method === 'POST' && pathname === '/api/progress/sync') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     if (!auth) {
       sendJson(res, 401, { error: 'Autentikasi diperlukan untuk sinkronisasi progres.' });
       return true;
@@ -100,23 +100,23 @@ export async function handleProfileProgressRoutes({ req, res, parsedUrl, method,
     const body = await readJsonBody(req);
     const mode = body.mode === 'merge' ? 'merge' : 'replace';
     const payload = body.progress || body;
-    const synced = syncUserProgress(db, auth.user.id, payload, mode);
+    const synced = await syncUserProgress(db, auth.user.id, payload, mode);
     sendJson(res, 200, { ok: true, progress: synced });
     return true;
   }
 
   // GET /api/leaderboard
   if (method === 'GET' && pathname === '/api/leaderboard') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     const period = parsedUrl.searchParams.get('period') === 'week' ? 'week' : 'all';
-    const entries = getPublicLeaderboard(db, period, auth ? auth.user.id : null, 50);
+    const entries = await getPublicLeaderboard(db, period, auth ? auth.user.id : null, 50);
     sendJson(res, 200, { ok: true, period, entries });
     return true;
   }
 
   // POST /api/achievements/notify
   if (method === 'POST' && pathname === '/api/achievements/notify') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     if (!auth) {
       sendJson(res, 401, { error: 'Autentikasi diperlukan.' });
       return true;
@@ -133,12 +133,12 @@ export async function handleProfileProgressRoutes({ req, res, parsedUrl, method,
         return true;
       }
       const eventKey = `lesson_clear_${lessonNum}`;
-      const existing = db.prepare('SELECT 1 FROM achievement_emails WHERE user_id = ? AND event_key = ?').get(auth.user.id, eventKey);
+      const existing = await db.queryOne('SELECT 1 FROM achievement_emails WHERE user_id = ? AND event_key = ?', [auth.user.id, eventKey]);
       if (existing) {
         sendJson(res, 200, { ok: true, alreadySent: true, eventKey });
         return true;
       }
-      db.prepare('INSERT INTO achievement_emails (user_id, event_key, sent_at) VALUES (?, ?, ?)').run(auth.user.id, eventKey, Date.now());
+      await db.execute('INSERT INTO achievement_emails (user_id, event_key, sent_at) VALUES (?, ?, ?)', [auth.user.id, eventKey, Date.now()]);
       let emailSent = false;
       if (process.env.SKIP_SMTP !== '1') {
         try {
@@ -165,12 +165,12 @@ export async function handleProfileProgressRoutes({ req, res, parsedUrl, method,
         return true;
       }
       const eventKey = `block_unlock_${blockNum}`;
-      const existing = db.prepare('SELECT 1 FROM achievement_emails WHERE user_id = ? AND event_key = ?').get(auth.user.id, eventKey);
+      const existing = await db.queryOne('SELECT 1 FROM achievement_emails WHERE user_id = ? AND event_key = ?', [auth.user.id, eventKey]);
       if (existing) {
         sendJson(res, 200, { ok: true, alreadySent: true, eventKey });
         return true;
       }
-      db.prepare('INSERT INTO achievement_emails (user_id, event_key, sent_at) VALUES (?, ?, ?)').run(auth.user.id, eventKey, Date.now());
+      await db.execute('INSERT INTO achievement_emails (user_id, event_key, sent_at) VALUES (?, ?, ?)', [auth.user.id, eventKey, Date.now()]);
       let emailSent = false;
       if (process.env.SKIP_SMTP !== '1') {
         try {

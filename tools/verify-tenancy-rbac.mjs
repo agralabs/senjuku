@@ -39,15 +39,15 @@ async function apiCall(db, method, urlPath, bodyObj = null, cookie = '', ip = '1
   return { status: res.statusCode, headers: res.headers, json };
 }
 
-function seedUser(db, { id, email, nickname, password, role }) {
-  db.prepare(`
+async function seedUser(db, { id, email, nickname, password, role }) {
+  await db.execute(`
     INSERT INTO users (id, email, nickname, password_hash, role, membership_tier, is_verified, is_active)
     VALUES (?, ?, ?, ?, ?, 'free', 1, 1)
-  `).run(id, email, nickname, hashPassword(password), role);
-  db.prepare(`
+  `, [id, email, nickname, hashPassword(password), role]);
+  await db.execute(`
     INSERT INTO user_progress (user_id, xp, level, streak_days, badges_json, history_json, weekly_minutes)
     VALUES (?, 100, 2, 3, '[]', '{}', 20)
-  `).run(id);
+  `, [id]);
 }
 
 async function loginCookie(db, identifier, password, ip) {
@@ -57,15 +57,15 @@ async function loginCookie(db, identifier, password, ip) {
 }
 
 async function run() {
-  const db = getDb(':memory:');
+  const db = await getDb(':memory:');
 
-  seedUser(db, { id: 'adm1', email: 'admin@school.jp', nickname: 'SuperAdmin', password: 'Password123!', role: 'admin' });
-  seedUser(db, { id: 'tch1', email: 'teacher@school.jp', nickname: 'SenseiTanaka', password: 'Password123!', role: 'teacher' });
-  seedUser(db, { id: 'stu1', email: 'alice.secret@student.jp', nickname: 'Alice', password: 'Password123!', role: 'student' });
-  seedUser(db, { id: 'stu2', email: 'bob.secret@student.jp', nickname: 'Bob', password: 'Password123!', role: 'student' });
+  await seedUser(db, { id: 'adm1', email: 'admin@school.jp', nickname: 'SuperAdmin', password: 'Password123!', role: 'admin' });
+  await seedUser(db, { id: 'tch1', email: 'teacher@school.jp', nickname: 'SenseiTanaka', password: 'Password123!', role: 'teacher' });
+  await seedUser(db, { id: 'stu1', email: 'alice.secret@student.jp', nickname: 'Alice', password: 'Password123!', role: 'student' });
+  await seedUser(db, { id: 'stu2', email: 'bob.secret@student.jp', nickname: 'Bob', password: 'Password123!', role: 'student' });
 
-  syncUserProgress(db, 'stu1', { xp: 250, cards: { v1: { stage: 3, correct: 4, wrong: 0 } } }, 'replace');
-  syncUserProgress(db, 'stu2', { xp: 120, cards: { v2: { stage: 1, correct: 1, wrong: 2 } } }, 'replace');
+  await syncUserProgress(db, 'stu1', { xp: 250, cards: { v1: { stage: 3, correct: 4, wrong: 0 } } }, 'replace');
+  await syncUserProgress(db, 'stu2', { xp: 120, cards: { v2: { stage: 1, correct: 1, wrong: 2 } } }, 'replace');
 
   const adminCookie = await loginCookie(db, 'admin@school.jp', 'Password123!', '10.0.0.10');
   const teacherCookie = await loginCookie(db, 'teacher@school.jp', 'Password123!', '10.0.0.11');
@@ -149,7 +149,7 @@ async function run() {
   }
   console.log('✅ Test 4 Passed: Leaderboard privacy strictly preserved.');
 
-  db.close();
+  await db.close();
   console.log('\n🎉 ALL MULTI-USER TENANCY, RBAC & PRIVACY TESTS PASSED 100%!');
 }
 

@@ -24,7 +24,7 @@ import {
 export async function handleActivityAdvisorRoutes({ req, res, parsedUrl, method, pathname, db, deps }) {
   // GET /api/tts/status & GET /api/tts
   if (method === 'GET' && (pathname === '/api/tts/status' || pathname === '/api/tts')) {
-    const user = getAuthenticatedUser(req, db);
+    const user = await getAuthenticatedUser(req, db);
     if (!user) {
       sendJson(res, 401, { error: 'Harap login untuk mengakses layanan audio.' });
       return true;
@@ -34,7 +34,7 @@ export async function handleActivityAdvisorRoutes({ req, res, parsedUrl, method,
 
   // POST /api/activity/log
   if (method === 'POST' && pathname === '/api/activity/log') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     if (!auth) {
       sendJson(res, 401, { error: 'Silakan login terlebih dahulu.' });
       return true;
@@ -55,7 +55,7 @@ export async function handleActivityAdvisorRoutes({ req, res, parsedUrl, method,
       return true;
     }
 
-    const log = insertActivityLog(db, {
+    const log = await insertActivityLog(db, {
       userId: auth.user.id,
       eventType,
       localHour: body.localHour,
@@ -77,20 +77,20 @@ export async function handleActivityAdvisorRoutes({ req, res, parsedUrl, method,
 
   // GET /api/advisor/status
   if (method === 'GET' && pathname === '/api/advisor/status') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     if (!auth) {
       sendJson(res, 401, { error: 'Silakan login untuk mengakses AI Advisor.' });
       return true;
     }
     const locale = parsedUrl.searchParams.get('locale') === 'en' ? 'en' : 'id';
-    const status = getAdvisorStatus(db, auth.user.id, locale);
+    const status = await getAdvisorStatus(db, auth.user.id, locale);
     sendJson(res, 200, status);
     return true;
   }
 
   // POST /api/advisor/generate
   if (method === 'POST' && pathname === '/api/advisor/generate') {
-    const auth = getAuthenticatedUser(req, db);
+    const auth = await getAuthenticatedUser(req, db);
     if (!auth) {
       sendJson(res, 401, { error: 'Silakan login untuk mengakses AI Advisor.' });
       return true;

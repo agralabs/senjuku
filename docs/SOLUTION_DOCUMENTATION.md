@@ -198,7 +198,7 @@ flowchart LR
 | Layer | Path | Responsibility |
 |---|---|---|
 | **Server Entry** | `server.js` | Zero-dependency `.env` loader, HTTP routing (`/api/*` vs static files including `.mp3`/`.wav`), path-traversal guard, blocks direct downloads of `/server/`, `/database/`, `/tools/`, and `*.db`. |
-| **Database** | `server/db.js` | Native `node:sqlite` (`DatabaseSync`) with WAL tuning (`synchronous=NORMAL`, `temp_store=MEMORY`, `cache_size=-16000`, `mmap_size=128MB`, `busy_timeout=5000`), prepared-statement `WeakMap` cache, covering & partial indexes, single-transaction `BEGIN IMMEDIATE` progress sync, single-pass JOIN aggregations, schema auto-migration (including `teacher` role upgrade), and privacy-safe leaderboard/admin queries. |
+| **Database** | `server/db.js` | **Default: Optimized SQLite** (`node:sqlite` WAL tuning, prepared-statement cache, covering/partial indexes, atomic `BEGIN IMMEDIATE` sync). **Optional: MariaDB** (`mysql2/promise` lazy-loaded pool, `InnoDB utf8mb4_unicode_ci`, chunked bulk upserts) enabled via `DB_HOST`/`DATABASE_URL` with automatic fallback to SQLite unless `DB_STRICT_MARIADB=1`. |
 | **API & Security** | `server/auth.js`, `server/http-utils.js`, `server/routes/*` | Modular route handlers (`auth-routes.js`, `profile-progress-routes.js`, `admin-routes.js`, `activity-advisor-routes.js`), salted `scrypt` hashing + constant-time timing guard, session cookies (`kk_session`) with `is_active` enforcement, 2×/24h email quota, per-IP (20/15m) + per-account (5/5m → 15m) login lockout with `Retry-After`, and 3-tier RBAC (`student`, `teacher`, `admin`). |
 | **Neural TTS** | `server/tts.js` | Google Cloud TTS Neural2 (`ja-JP-Neural2-C` / `B`), Azure Speech, and VOICEVOX synthesis with permanent SHA-256 disk caching (`data/tts-cache/`). |
 | **AI Advisor** | `server/advisor.js`, `server/advisor/*` | Zero-PII SQLite performance/timing aggregator + modular `guardrails.js` (5-layer non-chatbot guardrails, `<= 300` words), `fallback.js` (deterministic coaching), `gemini.js` (Gemini REST client), 6h cache, and 3×/day persistent SQLite quota. |
@@ -333,6 +333,7 @@ senjuku/
 │
 └── tools/                               # Zero-dependency CLI utilities & verification suites
     ├── manage-user.mjs                  # ESM user/role CLI (list, set-admin/teacher/student, verify, toggle)
+    ├── migrate-sqlite-to-mariadb.mjs    # One-time SQLite -> MariaDB data migration CLI
     ├── reset-password.mjs               # Emergency password reset CLI
     ├── test-smtp.mjs                    # SMTP connectivity diagnostic CLI
     ├── verify-tenancy-rbac.mjs          # Multi-user tenancy, Admin/Teacher/Student RBAC & privacy tests
@@ -700,4 +701,60 @@ cd /opt/senjuku-nihongo && node tools/test-smtp.mjs your@email.com
 
 # Emergency admin password reset
 cd /opt/senjuku-nihongo && DB_PATH=/var/lib/senjuku-nihongo/senjuku.db node tools/reset-password.mjs admin@yourdomain.com NewPassword123!
+```
+
+---
+
+### 3.4 Optional: Deploying with MariaDB (Production Multi-Node / Managed DB)
+
+By default, Senjuku Nihongo runs on **optimized SQLite** (WAL mode, covering indexes, atomic transactions, zero DB server required). When you prefer a dedicated **MariaDB 10.6+ / 11+** server (e.g., CyberPanel MariaDB, Cloud SQL, or Docker Compose), follow this procedure:
+
+#### 1. Create the MariaDB Database & User
+Always use `utf8mb4_unicode_ci` so Japanese Kanji, Kana, and avatar emojis store cleanly:
+```sql
+CREATE DATABASE senjuku CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'senjuku'@'%' IDENTIFIED BY 'YourStrongPassword!';
+GRANT ALL PRIVILEGES ON senjuku.* TO 'senjuku'@'%';
+FLUSH PRIVILEGES;
+```
+
+#### 2. Install the MariaDB Driver (`mysql2`)
+`mysql2` is lazy-loaded only when MariaDB is configured:
+```bash
+npm install --omit=dev
+```
+
+#### 3. Configure `.env`
+Set either `DATABASE_URL` or individual `DB_*` variables:
+```env
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=senjuku
+DB_PASSWORD=YourStrongPassword!
+DB_NAME=senjuku
+DB_POOL_SIZE=10
+# Optional: fail fast on startup if MariaDB is unreachable instead of falling back to SQLite
+DB_STRICT_MARIADB=1
+```
+
+#### 4. Migrate Existing SQLite Data (Optional)
+If upgrading an existing SQLite deployment (`data/senjuku.db` or `data/kirakira.db`), run the transactional migration CLI once:
+```bash
+node tools/migrate-sqlite-to-mariadb.mjs data/senjuku.db
+```
+All 9 user/progress/SRS/session/activity/advisor tables are migrated atomically with `ON DUPLICATE KEY UPDATE` idempotency.
+
+#### 5. Start & Verify
+```bash
+node server.js
+```
+On startup, `server/db.js` automatically creates any missing tables/indexes and logs:
+```text
+[Senjuku Nihongo] MariaDB connected: 127.0.0.1:3306/senjuku
+```
+For containerized deployments, run `docker compose up -d --build` using the bundled `docker-compose.yml` (which provisions `mariadb:11` + `senjuku-nihongo` with healthchecks).
+
+#### 6. Daily Automated MariaDB Backup (Cron)
+```bash
+0 2 * * * mysqldump --single-transaction --routines --triggers -u senjuku -p'YourStrongPassword!' senjuku | gzip > /var/backups/senjuku_$(date +\%F).sql.gz
 ```

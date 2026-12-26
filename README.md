@@ -35,7 +35,7 @@ flowchart LR
 | Layer | Responsibility | Key Technologies |
 |---|---|---|
 | **Core Runtime** | Zero-dependency HTTP routing, static asset serving, path-traversal guards, security headers. | Native `node:http`, Node.js v24+ |
-| **Persistence** | Multi-user progress sync (atomic `BEGIN IMMEDIATE` transactions), SRS review tracking, AI advisor cache & quota, covering/partial indexes, prepared-statement cache, and SQLite WAL tuning (`synchronous=NORMAL`, `mmap_size`, `cache_size`). | Native `node:sqlite` (`DatabaseSync`), WAL mode |
+| **Persistence** | **Default: Optimized SQLite** (`node:sqlite` WAL, covering/partial indexes, prepared-statement cache, atomic `BEGIN IMMEDIATE` sync). **Optional: MariaDB** (`mysql2/promise` pool, `InnoDB utf8mb4`, chunked bulk upserts) with automatic fallback to SQLite if unreachable. | Native `node:sqlite` (default) / optional `mysql2` (MariaDB) |
 | **Authentication & RBAC** | Salted `scrypt` hashing, constant-time timing guard, session cookies (`kk_session`), dual brute-force protection (20 req/15m per-IP + 5 fails/5m → 15m per-account lockout with `Retry-After`), active-user session revocation, and 3-tier RBAC (`student`, `teacher`, `admin`). | Native `node:crypto`, `server/http-utils.js`, `server/routes/*` |
 | **Neural TTS** | Tokyo Japanese speech synthesis with permanent SHA-256 disk cache and browser voice fallback. | Google Cloud TTS Neural2 (`ja-JP-Neural2-C/B`) |
 | **AI Study Advisor** | One-shot analytical coaching bullets based on aggregated user timing and mistake history (zero free-text chat). | Google Gemini API (`gemini-3.1-flash-lite`), `server/advisor/*` 5-layer guardrails |
@@ -108,6 +108,40 @@ cd /opt/senjuku-nihongo
 cp .env.example .env   # Configure BASE_URL, ADMIN_DEFAULT_*, SMTP_*
 node server.js         # Or run via systemd + Caddy (see Solution Documentation)
 ```
+
+### Option 4: Deploy with Optional MariaDB
+By default, Senjuku Nihongo runs on **optimized SQLite** (`data/senjuku.db` or `data/kirakira.db`). To use **MariaDB** in production:
+
+1. **Create the MariaDB database & user** (`utf8mb4_unicode_ci` required for Japanese Kanji/Kana + emoji):
+   ```sql
+   CREATE DATABASE senjuku CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'senjuku'@'%' IDENTIFIED BY 'YourStrongPassword!';
+   GRANT ALL PRIVILEGES ON senjuku.* TO 'senjuku'@'%';
+   FLUSH PRIVILEGES;
+   ```
+2. **Install the MariaDB driver (`mysql2`)**:
+   ```bash
+   npm install --omit=dev
+   ```
+3. **Configure `.env`**:
+   ```env
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_USER=senjuku
+   DB_PASSWORD=YourStrongPassword!
+   DB_NAME=senjuku
+   # Set DB_STRICT_MARIADB=1 to disable automatic SQLite fallback in production
+   DB_STRICT_MARIADB=1
+   ```
+4. *(Optional)* **Migrate existing SQLite data into MariaDB**:
+   ```bash
+   node tools/migrate-sqlite-to-mariadb.mjs data/senjuku.db
+   ```
+5. **Start the server** (tables and indexes are auto-created on first boot):
+   ```bash
+   node server.js
+   ```
+   *(Or run `docker compose up -d --build` using the included [docker-compose.yml](docker-compose.yml) which bundles `mariadb:11` + `senjuku-nihongo`.)*
 
 ### Default Admin Login (Fresh Install)
 On a fresh SQLite database, `server/admin-bootstrap.js` automatically creates an active Admin (**Sensei**) account without requiring SMTP:
@@ -220,6 +254,7 @@ senjuku/
 │
 └── tools/
     ├── manage-user.mjs          # Admin CLI tool (list, set-admin, set-teacher, set-student, verify, toggle)
+    ├── migrate-sqlite-to-mariadb.mjs # One-time SQLite -> MariaDB data migration CLI
     ├── reset-password.mjs       # Emergency admin password reset CLI
     ├── test-smtp.mjs            # SMTP connectivity diagnostic CLI
     ├── verify-tenancy-rbac.mjs  # Multi-user tenancy, Admin/Teacher/Student RBAC & privacy suite

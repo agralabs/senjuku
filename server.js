@@ -42,9 +42,9 @@ try {
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-// Initialize SQLite database schema & seed default admin on fresh installs
-const db = getDb();
-printAdminBootstrapBanner(bootstrapDefaultAdmin(db));
+// Initialize MariaDB connection pool, schema & seed default admin on fresh installs
+const db = await getDb();
+printAdminBootstrapBanner(await bootstrapDefaultAdmin(db));
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -120,12 +120,12 @@ server.listen(PORT, HOST, () => {
   console.log(`Open http://localhost:${PORT}/ in your browser to start your 15-minute daily reading drill!`);
 });
 
-// Graceful shutdown for Docker / CyberPanel container stop & restart (clean SQLite WAL close)
+// Graceful shutdown for Docker / CyberPanel container stop & restart (clean MariaDB pool close)
 function shutdown(signal) {
   console.log(`[Senjuku Nihongo] Received ${signal}, shutting down gracefully...`);
-  server.close(() => {
+  server.close(async () => {
     try {
-      db.close();
+      await db.close();
     } catch (err) {
       console.warn('[Senjuku Nihongo] DB close notice:', err.message);
     }

@@ -1,14 +1,15 @@
-// KiraKira Nihongo - Database Layer using Node.js v24 native node:sqlite
-// Zero-dependency SQLite integration with WAL mode and ACID compliance
-import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
+// Senjuku Nihongo — Optimized SQLite (Default) + Optional MariaDB (mysql2/promise) Database Layer
+// Defaults to native node:sqlite WAL mode (zero DB server required); switches to MariaDB when DB_HOST or DATABASE_URL is set.
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { MASTER_DRILL_ITEMS } from '../data/kanji-vocabulary.js';
 import { CLOZE_SENTENCE_ITEMS } from '../data/cloze-sentences.js';
 import { SENTENCE_ROMAJI_ITEMS } from '../data/sentence-romaji.js';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
 const TOTAL_LESSONS = 25;
 const MAX_TOTAL_SCORE = TOTAL_LESSONS * 100;
 const CLOZE_WEIGHT = 2.0;
@@ -16,9 +17,9 @@ const CLOZE_WEIGHT = 2.0;
 // Pre-index question banks by lesson (1..25) once for fast, authoritative total score computation
 const LESSON_BANKS = Array.from({ length: TOTAL_LESSONS }, (_, idx) => {
   const num = idx + 1;
-  const vocabIds = (MASTER_DRILL_ITEMS || []).filter(it => it.lesson === num).map(it => it.id);
-  const sentenceIds = (SENTENCE_ROMAJI_ITEMS || []).filter(it => it.lesson === num).map(it => it.id);
-  const clozeIds = (CLOZE_SENTENCE_ITEMS || []).filter(it => it.lesson === num).map(it => it.id);
+  const vocabIds = (MASTER_DRILL_ITEMS || []).filter((it) => it.lesson === num).map((it) => it.id);
+  const sentenceIds = (SENTENCE_ROMAJI_ITEMS || []).filter((it) => it.lesson === num).map((it) => it.id);
+  const clozeIds = (CLOZE_SENTENCE_ITEMS || []).filter((it) => it.lesson === num).map((it) => it.id);
   const maxWeight = (vocabIds.length * 1.0) + (sentenceIds.length * 1.0) + (clozeIds.length * CLOZE_WEIGHT);
   return { lesson: num, vocabIds, sentenceIds, clozeIds, maxWeight };
 });
@@ -36,7 +37,6 @@ function resolveCardCoverageCredit(card) {
     return Math.max(0, Math.min(1, card.coverageCredit));
   }
   if ((Number(card.correct) || 0) > 0) return 1.0;
-  // Historical Learning Mode rows created before coverage_credit existed have correct=0 & wrong=0
   if ((Number(card.wrong) || 0) === 0) return 0.1;
   return 0;
 }
@@ -86,44 +86,140 @@ export function computeTotalScoreFromCards(cardsById) {
   return { totalScore, clearedLessonsCount, maxTotalScore: MAX_TOTAL_SCORE };
 }
 
-// Load a user's SRS cards from SQLite and compute their authoritative total score
-function computeUserTotalScoreFromDb(db, userId) {
-  const rows = db.prepare(`
-    SELECT card_id, correct, wrong, coverage_credit, score_multiplier
-    FROM user_srs_cards
-    WHERE user_id = ?
-  `).all(userId) || [];
+// Build mysql2 pool options from DATABASE_URL or DB_* environment variables
+export function getMariaDbConfig(overrides = {}) {
+  const urlStr = overrides.url || (process.env.DATABASE_URL || '').trim();
+  const connectionLimit = Math.max(2, parseInt(process.env.DB_POOL_SIZE || '10', 10) || 10);
 
-  const cardsById = {};
-  for (const r of rows) {
-    cardsById[r.card_id] = r;
+  if (urlStr) {
+    return {
+      uri: urlStr,
+      waitForConnections: true,
+      connectionLimit,
+      queueLimit: 0,
+      charset: 'utf8mb4',
+      timezone: 'Z',
+      dateStrings: true
+    };
   }
-  return computeTotalScoreFromCards(cardsById);
+
+  return {
+    host: overrides.host || process.env.DB_HOST || '127.0.0.1',
+    port: Number(overrides.port || process.env.DB_PORT || 3306),
+    user: overrides.user || process.env.DB_USER || 'senjuku',
+    password: overrides.password !== undefined ? overrides.password : (process.env.DB_PASSWORD || ''),
+    database: overrides.database || process.env.DB_NAME || 'senjuku',
+    waitForConnections: true,
+    connectionLimit,
+    queueLimit: 0,
+    connectTimeout: 3000,
+    charset: 'utf8mb4',
+    timezone: 'Z',
+    dateStrings: true
+  };
 }
 
-let _dbInstance = null;
+// Wrap a mysql2 pool/connection with ergonomic queryOne, queryAll, execute, and transaction helpers
+function createMariaAdapter(pool) {
+  const wrapRunner = (runner) => ({
+    dialect: 'mariadb',
+    async queryOne(sql, params = []) {
+      const [rows] = await runner.execute(sql, params);
+      return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    },
+    async queryAll(sql, params = []) {
+      const [rows] = await runner.execute(sql, params);
+      return Array.isArray(rows) ? rows : [];
+    },
+    async execute(sql, params = []) {
+      const [result] = await runner.execute(sql, params);
+      return result;
+    }
+  });
 
-// Per-connection prepared statement cache (avoids re-parsing & recompiling SQL on every request)
-const _stmtCache = new WeakMap();
-// Return a cached prepared statement for the given SQLite connection and SQL string
-function getStmt(db, sql) {
-  let map = _stmtCache.get(db);
-  if (!map) {
-    map = new Map();
-    _stmtCache.set(db, map);
-  }
-  let stmt = map.get(sql);
-  if (!stmt) {
-    stmt = db.prepare(sql);
-    map.set(sql, stmt);
-  }
-  return stmt;
+  const base = wrapRunner(pool);
+  return {
+    dialect: 'mariadb',
+    pool,
+    ...base,
+    async transaction(fn) {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const tx = wrapRunner(conn);
+        const result = await fn(tx);
+        await conn.commit();
+        return result;
+      } catch (err) {
+        try { await conn.rollback(); } catch {}
+        throw err;
+      } finally {
+        conn.release();
+      }
+    },
+    async close() {
+      await pool.end();
+    }
+  };
 }
 
-// Open (or return cached) SQLite WAL database, initialize schema/indexes, and run safe migrations
-export function getDb(customPath = null) {
-  if (_dbInstance && !customPath) return _dbInstance;
+// Normalize minor MariaDB SQL idioms (NOW(), INSERT IGNORE) when running on SQLite fallback
+function normalizeSqlForSqlite(sql) {
+  return sql
+    .replace(/\bNOW\(\)/gi, "datetime('now')")
+    .replace(/\bINSERT\s+IGNORE\s+INTO\b/gi, 'INSERT OR IGNORE INTO');
+}
 
+// Wrap native node:sqlite DatabaseSync in the exact same async adapter interface as MariaDB
+function createSqliteAdapter(sqliteDb) {
+  const stmtCache = new Map();
+  const getPrepared = (sql) => {
+    const normalized = normalizeSqlForSqlite(sql);
+    let s = stmtCache.get(normalized);
+    if (!s) {
+      s = sqliteDb.prepare(normalized);
+      stmtCache.set(normalized, s);
+    }
+    return s;
+  };
+
+  const runner = {
+    dialect: 'sqlite',
+    async queryOne(sql, params = []) {
+      return getPrepared(sql).get(...params) || null;
+    },
+    async queryAll(sql, params = []) {
+      return getPrepared(sql).all(...params) || [];
+    },
+    async execute(sql, params = []) {
+      const res = getPrepared(sql).run(...params);
+      return { affectedRows: res.changes || 0, insertId: Number(res.lastInsertRowid || 0) };
+    }
+  };
+
+  return {
+    dialect: 'sqlite',
+    sqlite: sqliteDb,
+    ...runner,
+    async transaction(fn) {
+      sqliteDb.exec('BEGIN IMMEDIATE');
+      try {
+        const result = await fn(runner);
+        sqliteDb.exec('COMMIT');
+        return result;
+      } catch (err) {
+        try { sqliteDb.exec('ROLLBACK'); } catch {}
+        throw err;
+      }
+    },
+    async close() {
+      sqliteDb.close();
+    }
+  };
+}
+
+// Initialize SQLite fallback database with WAL tuning, schema, and covering indexes
+function openSqliteFallback(customPath = null) {
   const defaultDbFile = fs.existsSync(path.resolve(APP_ROOT, 'data', 'senjuku.db'))
     ? 'senjuku.db'
     : (fs.existsSync(path.resolve(APP_ROOT, 'data', 'kirakira.db')) ? 'kirakira.db' : 'senjuku.db');
@@ -131,28 +227,22 @@ export function getDb(customPath = null) {
   const dbPath = rawDbPath === ':memory:' ? ':memory:' : path.resolve(APP_ROOT, rawDbPath);
   if (dbPath !== ':memory:') {
     const dir = path.dirname(dbPath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    console.log(`[Senjuku Nihongo] SQLite DB: ${dbPath}`);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    console.log(`[Senjuku Nihongo] SQLite fallback DB: ${dbPath}`);
   }
 
-  const db = new DatabaseSync(dbPath);
-
+  const sqliteDb = new DatabaseSync(dbPath);
   try {
-    db.exec('PRAGMA journal_mode = WAL;');
-    db.exec('PRAGMA synchronous = NORMAL;');
-    db.exec('PRAGMA foreign_keys = ON;');
-    db.exec('PRAGMA temp_store = MEMORY;');
-    db.exec('PRAGMA cache_size = -16000;');
-    db.exec('PRAGMA mmap_size = 134217728;');
-    db.exec('PRAGMA busy_timeout = 5000;');
-  } catch (e) {
-    console.warn('PRAGMA tuning notice:', e.message);
-  }
+    sqliteDb.exec('PRAGMA journal_mode = WAL;');
+    sqliteDb.exec('PRAGMA synchronous = NORMAL;');
+    sqliteDb.exec('PRAGMA foreign_keys = ON;');
+    sqliteDb.exec('PRAGMA temp_store = MEMORY;');
+    sqliteDb.exec('PRAGMA cache_size = -16000;');
+    sqliteDb.exec('PRAGMA mmap_size = 134217728;');
+    sqliteDb.exec('PRAGMA busy_timeout = 5000;');
+  } catch {}
 
-  // Initialize all tables
-  db.exec(`
+  sqliteDb.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT UNIQUE NOT NULL,
@@ -168,7 +258,6 @@ export function getDb(customPath = null) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
-
     CREATE TABLE IF NOT EXISTS verification_tokens (
       token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -176,7 +265,6 @@ export function getDb(customPath = null) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS sessions (
       session_token TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -184,7 +272,6 @@ export function getDb(customPath = null) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS user_progress (
       user_id TEXT PRIMARY KEY,
       xp INTEGER NOT NULL DEFAULT 0,
@@ -199,7 +286,6 @@ export function getDb(customPath = null) {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS user_srs_cards (
       user_id TEXT NOT NULL,
       card_id TEXT NOT NULL,
@@ -215,24 +301,20 @@ export function getDb(customPath = null) {
       PRIMARY KEY (user_id, card_id),
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS verification_email_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       email TEXT NOT NULL,
       sent_at INTEGER NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS login_failures (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       account_key TEXT NOT NULL,
       failed_at INTEGER NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS login_lockouts (
       account_key TEXT PRIMARY KEY,
       locked_until INTEGER NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS achievement_emails (
       user_id TEXT NOT NULL,
       event_key TEXT NOT NULL,
@@ -240,7 +322,6 @@ export function getDb(customPath = null) {
       PRIMARY KEY (user_id, event_key),
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS user_activity_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id TEXT NOT NULL,
@@ -260,7 +341,6 @@ export function getDb(customPath = null) {
       xp_earned INTEGER DEFAULT 0,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS ai_advisor_cache (
       user_id TEXT NOT NULL,
       locale TEXT NOT NULL DEFAULT 'id',
@@ -272,7 +352,6 @@ export function getDb(customPath = null) {
       PRIMARY KEY (user_id, locale),
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS ai_advisor_daily_usage (
       user_id TEXT NOT NULL,
       usage_date TEXT NOT NULL,
@@ -281,7 +360,6 @@ export function getDb(customPath = null) {
       PRIMARY KEY (user_id, usage_date),
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
-
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_users_nickname ON users(nickname);
     CREATE INDEX IF NOT EXISTS idx_users_verified_active ON users(is_verified, is_active, role);
@@ -298,121 +376,208 @@ export function getDb(customPath = null) {
     CREATE INDEX IF NOT EXISTS idx_activity_user_time ON user_activity_logs(user_id, occurred_at DESC);
   `);
 
-  // Auto-migrate any missing columns if table was created in an earlier version
-  function ensureColumn(table, column, typeDef) {
-    try {
-      const cols = db.prepare(`PRAGMA table_info(${table})`).all();
-      if (!cols.some(c => c.name === column)) {
-        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${typeDef};`);
-      }
-    } catch (e) {
-      console.warn(`[DB Migration] Failed to add column ${table}.${column}:`, e.message);
-    }
-  }
-  ensureColumn('users', 'membership_tier', "TEXT NOT NULL DEFAULT 'free'");
-  ensureColumn('users', 'avatar_emoji', "TEXT DEFAULT '🌸'");
-  ensureColumn('users', 'bio', "TEXT DEFAULT ''");
-  ensureColumn('users', 'is_active', "INTEGER NOT NULL DEFAULT 1");
-  ensureColumn('users', 'must_change_password', "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn('user_progress', 'weekly_minutes', "REAL NOT NULL DEFAULT 0");
-  ensureColumn('user_progress', 'total_score', "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn('user_progress', 'cleared_lessons_count', "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn('user_srs_cards', 'coverage_credit', "REAL");
-  ensureColumn('user_srs_cards', 'learning_views', "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn('user_srs_cards', 'score_multiplier', "REAL NOT NULL DEFAULT 1.0");
+  return createSqliteAdapter(sqliteDb);
+}
 
-  // Safe migration: upgrade users.role CHECK constraint to allow 'teacher' on existing DBs
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id VARCHAR(64) PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    nickname VARCHAR(64) NOT NULL UNIQUE,
+    password_hash VARCHAR(255),
+    role ENUM('student', 'teacher', 'admin', 'member') NOT NULL DEFAULT 'student',
+    membership_tier VARCHAR(32) NOT NULL DEFAULT 'free',
+    avatar_emoji VARCHAR(16) DEFAULT '🌸',
+    bio VARCHAR(255) DEFAULT '',
+    is_verified TINYINT(1) NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_users_verified_active (is_verified, is_active, role)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS verification_tokens (
+    token VARCHAR(128) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_verif_tokens_user (user_id),
+    CONSTRAINT fk_verif_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS sessions (
+    session_token VARCHAR(128) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_sessions_user (user_id),
+    CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS user_progress (
+    user_id VARCHAR(64) PRIMARY KEY,
+    xp INT NOT NULL DEFAULT 0,
+    level INT NOT NULL DEFAULT 1,
+    streak_days INT NOT NULL DEFAULT 0,
+    last_active_date VARCHAR(16),
+    weekly_minutes DOUBLE NOT NULL DEFAULT 0,
+    total_score INT NOT NULL DEFAULT 0,
+    cleared_lessons_count INT NOT NULL DEFAULT 0,
+    badges_json LONGTEXT,
+    history_json LONGTEXT,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_progress_xp (xp DESC),
+    INDEX idx_progress_leaderboard (total_score DESC, xp DESC, weekly_minutes DESC, streak_days DESC),
+    INDEX idx_progress_last_active (last_active_date),
+    CONSTRAINT fk_progress_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS user_srs_cards (
+    user_id VARCHAR(64) NOT NULL,
+    card_id VARCHAR(128) NOT NULL,
+    stage INT NOT NULL DEFAULT 0,
+    streak INT NOT NULL DEFAULT 0,
+    correct INT NOT NULL DEFAULT 0,
+    wrong INT NOT NULL DEFAULT 0,
+    coverage_credit DOUBLE DEFAULT NULL,
+    learning_views INT NOT NULL DEFAULT 0,
+    score_multiplier DOUBLE NOT NULL DEFAULT 1.0,
+    next_due VARCHAR(64),
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, card_id),
+    INDEX idx_srs_user_stage (user_id, stage),
+    INDEX idx_srs_card_wrong (card_id, wrong),
+    CONSTRAINT fk_srs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS verification_email_logs (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(255) NOT NULL,
+    sent_at BIGINT NOT NULL,
+    INDEX idx_verif_email_logs (email, sent_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS login_failures (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_key VARCHAR(128) NOT NULL,
+    failed_at BIGINT NOT NULL,
+    INDEX idx_login_failures_key (account_key, failed_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS login_lockouts (
+    account_key VARCHAR(128) PRIMARY KEY,
+    locked_until BIGINT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS achievement_emails (
+    user_id VARCHAR(64) NOT NULL,
+    event_key VARCHAR(64) NOT NULL,
+    sent_at BIGINT NOT NULL,
+    PRIMARY KEY (user_id, event_key),
+    CONSTRAINT fk_achievement_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS user_activity_logs (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    event_type ENUM('app_open', 'login', 'drill_complete') NOT NULL,
+    occurred_at VARCHAR(40) NOT NULL,
+    local_hour TINYINT NOT NULL,
+    local_dow TINYINT NOT NULL,
+    timezone VARCHAR(64) DEFAULT 'UTC',
+    session_type VARCHAR(16),
+    drill_mode VARCHAR(64),
+    input_format VARCHAR(16),
+    lessons_json TEXT,
+    duration_sec INT DEFAULT 0,
+    cards_reviewed INT DEFAULT 0,
+    correct_count INT DEFAULT 0,
+    wrong_count INT DEFAULT 0,
+    xp_earned INT DEFAULT 0,
+    INDEX idx_activity_user_time (user_id, occurred_at),
+    CONSTRAINT fk_activity_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS ai_advisor_cache (
+    user_id VARCHAR(64) NOT NULL,
+    locale VARCHAR(8) NOT NULL DEFAULT 'id',
+    data_fingerprint VARCHAR(128) NOT NULL,
+    advice_json LONGTEXT NOT NULL,
+    model VARCHAR(64) NOT NULL,
+    source VARCHAR(32) NOT NULL,
+    created_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (user_id, locale),
+    CONSTRAINT fk_advisor_cache_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS ai_advisor_daily_usage (
+    user_id VARCHAR(64) NOT NULL,
+    usage_date VARCHAR(16) NOT NULL,
+    count INT NOT NULL DEFAULT 0,
+    updated_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (user_id, usage_date),
+    CONSTRAINT fk_advisor_usage_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+];
+
+let _dbInstance = null;
+
+// Initialize (or return cached) MariaDB pool, falling back automatically to SQLite if MariaDB is absent/unreachable
+export async function getDb(customConfig = null) {
+  if (_dbInstance && !customConfig) return _dbInstance;
+
+  // Explicit SQLite path (e.g. ':memory:' or 'data/test.db') or DB_CLIENT=sqlite
+  if (typeof customConfig === 'string') {
+    return openSqliteFallback(customConfig);
+  }
+  const clientPref = String(process.env.DB_CLIENT || '').trim().toLowerCase();
+  const hasMariaEnv = Boolean((process.env.DATABASE_URL || '').trim() || (process.env.DB_HOST || '').trim() || customConfig);
+  if (clientPref === 'sqlite' || (!hasMariaEnv && clientPref !== 'mariadb')) {
+    const fallback = openSqliteFallback();
+    if (!customConfig) _dbInstance = fallback;
+    return fallback;
+  }
+
+  const cfg = getMariaDbConfig(customConfig || {});
+  let pool;
   try {
-    const schemaRow = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").get();
-    if (schemaRow?.sql && !schemaRow.sql.includes("'teacher'")) {
-      db.exec('PRAGMA foreign_keys = OFF;');
-      db.exec('BEGIN IMMEDIATE;');
-      try {
-        db.exec(`
-          CREATE TABLE users_new (
-            id TEXT PRIMARY KEY,
-            email TEXT UNIQUE NOT NULL,
-            nickname TEXT UNIQUE NOT NULL,
-            password_hash TEXT,
-            role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student', 'teacher', 'admin', 'member')),
-            membership_tier TEXT NOT NULL DEFAULT 'free',
-            avatar_emoji TEXT DEFAULT '🌸',
-            bio TEXT DEFAULT '',
-            is_verified INTEGER NOT NULL DEFAULT 0,
-            is_active INTEGER NOT NULL DEFAULT 1,
-            must_change_password INTEGER NOT NULL DEFAULT 0,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-          );
-          INSERT INTO users_new (id, email, nickname, password_hash, role, membership_tier, avatar_emoji, bio, is_verified, is_active, must_change_password, created_at, updated_at)
-          SELECT id, email, nickname, password_hash, role,
-            COALESCE(membership_tier, 'free'), COALESCE(avatar_emoji, '🌸'), COALESCE(bio, ''),
-            is_verified, COALESCE(is_active, 1), COALESCE(must_change_password, 0), created_at, updated_at
-          FROM users;
-          DROP TABLE users;
-          ALTER TABLE users_new RENAME TO users;
-          CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
-          CREATE INDEX IF NOT EXISTS idx_users_nickname ON users(nickname);
-          CREATE INDEX IF NOT EXISTS idx_users_verified_active ON users(is_verified, is_active, role);
-        `);
-        db.exec('COMMIT;');
-      } catch (migErr) {
-        try { db.exec('ROLLBACK;'); } catch {}
-        throw migErr;
-      } finally {
-        db.exec('PRAGMA foreign_keys = ON;');
-      }
+    const { default: mysql } = await import('mysql2/promise');
+    pool = cfg.uri ? mysql.createPool(cfg.uri) : mysql.createPool(cfg);
+    const db = createMariaAdapter(pool);
+    for (const ddl of SCHEMA_STATEMENTS) {
+      await db.execute(ddl);
     }
-  } catch (e) {
-    console.warn('[DB Migration] Role constraint upgrade notice:', e.message);
-  }
-
-  // Backfill total_score for existing users who already have SRS cards in the DB
-  try {
-    const usersWithCards = db.prepare(`
-      SELECT DISTINCT c.user_id
-      FROM user_srs_cards c
-      JOIN user_progress p ON p.user_id = c.user_id
-      WHERE COALESCE(p.total_score, 0) = 0
-    `).all() || [];
-    if (usersWithCards.length > 0) {
-      const updateStmt = db.prepare(`
-        UPDATE user_progress
-        SET total_score = ?, cleared_lessons_count = ?
-        WHERE user_id = ?
-      `);
-      for (const row of usersWithCards) {
-        const { totalScore, clearedLessonsCount } = computeUserTotalScoreFromDb(db, row.user_id);
-        if (totalScore > 0 || clearedLessonsCount > 0) {
-          updateStmt.run(totalScore, clearedLessonsCount, row.user_id);
-        }
-      }
+    const label = cfg.uri ? cfg.uri.replace(/\/\/[^@]+@/, '//***@') : `${cfg.host}:${cfg.port}/${cfg.database}`;
+    console.log(`[Senjuku Nihongo] MariaDB connected: ${label}`);
+    if (!customConfig) _dbInstance = db;
+    return db;
+  } catch (err) {
+    if (pool) { try { await pool.end(); } catch {} }
+    if (String(process.env.DB_STRICT_MARIADB || '').trim() === '1') {
+      throw err;
     }
-  } catch (e) {
-    console.warn('[DB Migration] Backfill total_score notice:', e.message);
+    console.warn(`[Senjuku Nihongo] MariaDB unavailable (${err.code || err.message}); falling back to SQLite.`);
+    const fallback = openSqliteFallback();
+    if (!customConfig) _dbInstance = fallback;
+    return fallback;
   }
+}
 
-  try {
-    const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();
-    if (sessionCols.some(c => c.name === 'token') && !sessionCols.some(c => c.name === 'session_token')) {
-      db.exec('ALTER TABLE sessions RENAME COLUMN token TO session_token;');
-    }
-  } catch (e) {}
-
-  if (!customPath) {
-    _dbInstance = db;
-  }
-  return db;
+// Convert ISO-8601 timestamp or Date into MariaDB DATETIME string (YYYY-MM-DD HH:MM:SS)
+export function toMariaDateTime(input) {
+  const d = input instanceof Date ? input : new Date(input);
+  return d.toISOString().replace('T', ' ').slice(0, 19);
 }
 
 /**
  * Public Leaderboard (High-Level Only, Privacy-Guaranteed)
  * Strictly hides emails, card mistake lists, and detailed timestamps.
  */
-export function getPublicLeaderboard(db, period = 'all', currentUserId = null, limit = 50) {
-  // Single-pass JOIN aggregation using covering index idx_srs_user_stage (eliminates N+1 correlated subquery)
-  const rows = getStmt(db, `
-    SELECT 
+export async function getPublicLeaderboard(db, period = 'all', currentUserId = null, limit = 50) {
+  const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+  const rows = await db.queryAll(`
+    SELECT
       u.id,
       u.nickname,
       u.avatar_emoji,
@@ -436,14 +601,14 @@ export function getPublicLeaderboard(db, period = 'all', currentUserId = null, l
       GROUP BY user_id
     ) sc ON sc.user_id = u.id
     WHERE u.is_verified = 1 AND (u.is_active IS NULL OR u.is_active = 1)
-    ORDER BY 
+    ORDER BY
       COALESCE(p.total_score, 0) DESC,
       p.xp DESC,
       p.weekly_minutes DESC,
       p.streak_days DESC,
       mastered_cards DESC
     LIMIT ?
-  `).all(limit);
+  `, [safeLimit]);
 
   return rows.map((r, index) => {
     let badges = [];
@@ -469,31 +634,29 @@ export function getPublicLeaderboard(db, period = 'all', currentUserId = null, l
   });
 }
 
-/**
- * Get User's Private Full Progress
- */
-export function getUserPrivateProgress(db, userId) {
-  const prog = getStmt(db, `
-    SELECT xp, level, streak_days, last_active_date, weekly_minutes, total_score, cleared_lessons_count, badges_json, history_json, updated_at
-    FROM user_progress
-    WHERE user_id = ?
-  `).get(userId);
-
-  const cardsRows = getStmt(db, `
-    SELECT card_id, stage, streak, correct, wrong, coverage_credit, learning_views, score_multiplier, next_due
-    FROM user_srs_cards
-    WHERE user_id = ?
-  `).all(userId) || [];
+// Get User's Private Full Progress
+export async function getUserPrivateProgress(db, userId) {
+  const [prog, cardsRows] = await Promise.all([
+    db.queryOne(`
+      SELECT xp, level, streak_days, last_active_date, weekly_minutes, total_score, cleared_lessons_count, badges_json, history_json, updated_at
+      FROM user_progress
+      WHERE user_id = ?
+    `, [userId]),
+    db.queryAll(`
+      SELECT card_id, stage, streak, correct, wrong, coverage_credit, learning_views, score_multiplier, next_due
+      FROM user_srs_cards
+      WHERE user_id = ?
+    `, [userId])
+  ]);
 
   const cardsMap = {};
   for (const c of cardsRows) {
-    const coverageCredit = resolveCardCoverageCredit(c);
     cardsMap[c.card_id] = {
-      stage: c.stage,
-      streak: c.streak,
-      correct: c.correct,
-      wrong: c.wrong,
-      coverageCredit,
+      stage: Number(c.stage) || 0,
+      streak: Number(c.streak) || 0,
+      correct: Number(c.correct) || 0,
+      wrong: Number(c.wrong) || 0,
+      coverageCredit: resolveCardCoverageCredit(c),
       learningViews: Number(c.learning_views) || 0,
       scoreMultiplier: resolveCardScoreMultiplier(c),
       nextDue: c.next_due
@@ -520,11 +683,9 @@ export function getUserPrivateProgress(db, userId) {
   };
 }
 
-/**
- * Synchronize User Progress from Client to Cloud Database
- */
-export function syncUserProgress(db, userId, payload = {}, mode = 'merge') {
-  const current = getUserPrivateProgress(db, userId);
+// Synchronize User Progress from Client to MariaDB inside a single atomic transaction
+export async function syncUserProgress(db, userId, payload = {}, mode = 'merge') {
+  const current = await getUserPrivateProgress(db, userId);
 
   let nextXp = Number(payload.xp ?? current.xp);
   let nextLevel = Number(payload.level ?? current.level);
@@ -538,11 +699,7 @@ export function syncUserProgress(db, userId, payload = {}, mode = 'merge') {
     nextStreak = Math.max(current.streakDays, nextStreak);
   }
 
-  // Merge Badges
-  const badgesSet = new Set([...current.badges, ...(payload.badges || [])]);
-  const nextBadges = Array.from(badgesSet);
-
-  // Merge History
+  const nextBadges = Array.from(new Set([...current.badges, ...(payload.badges || [])]));
   const nextHistory = { ...current.history };
   if (payload.history && typeof payload.history === 'object') {
     for (const [dateKey, entry] of Object.entries(payload.history)) {
@@ -561,7 +718,6 @@ export function syncUserProgress(db, userId, payload = {}, mode = 'merge') {
     }
   }
 
-  // Calculate weekly minutes from last 7 days of history
   const today = new Date();
   let calculatedWeeklyMinutes = 0;
   for (let i = 0; i < 7; i++) {
@@ -574,209 +730,208 @@ export function syncUserProgress(db, userId, payload = {}, mode = 'merge') {
   }
   nextWeeklyMinutes = Math.max(nextWeeklyMinutes, Math.round(calculatedWeeklyMinutes * 10) / 10);
 
-  // Merge SRS Cards + Upsert user_progress inside a single atomic transaction (20x-100x faster than autocommit per card)
   const mergedCards = { ...current.cards };
+  const batchRows = [];
 
-  const cardStmt = getStmt(db, `
-    INSERT INTO user_srs_cards (user_id, card_id, stage, streak, correct, wrong, coverage_credit, learning_views, score_multiplier, next_due, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(user_id, card_id) DO UPDATE SET
-      stage = CASE
-        WHEN ? = 'merge' THEN MAX(user_srs_cards.stage, excluded.stage)
-        ELSE excluded.stage
-      END,
-      streak = CASE
-        WHEN ? = 'merge' THEN MAX(user_srs_cards.streak, excluded.streak)
-        ELSE excluded.streak
-      END,
-      correct = CASE
-        WHEN ? = 'merge' THEN MAX(user_srs_cards.correct, excluded.correct)
-        ELSE excluded.correct
-      END,
-      wrong = CASE
-        WHEN ? = 'merge' THEN MAX(user_srs_cards.wrong, excluded.wrong)
-        ELSE excluded.wrong
-      END,
-      coverage_credit = CASE
-        WHEN ? = 'merge' THEN MAX(COALESCE(user_srs_cards.coverage_credit, 0), COALESCE(excluded.coverage_credit, 0))
-        ELSE excluded.coverage_credit
-      END,
-      learning_views = CASE
-        WHEN ? = 'merge' THEN MAX(COALESCE(user_srs_cards.learning_views, 0), COALESCE(excluded.learning_views, 0))
-        ELSE excluded.learning_views
-      END,
-      score_multiplier = CASE
-        WHEN ? = 'merge' THEN MAX(COALESCE(user_srs_cards.score_multiplier, 1.0), COALESCE(excluded.score_multiplier, 1.0))
-        ELSE excluded.score_multiplier
-      END,
-      next_due = excluded.next_due,
-      updated_at = datetime('now')
-  `);
+  if (payload.cards && typeof payload.cards === 'object') {
+    for (const [cardId, card] of Object.entries(payload.cards)) {
+      if (!cardId || typeof card !== 'object') continue;
+      const stageVal = Number(card.stage) || 0;
+      const streakVal = Number(card.streak) || 0;
+      const correctVal = Number(card.correct) || 0;
+      const wrongVal = Number(card.wrong) || 0;
+      const rawCredit = typeof card.cov === 'number' ? card.cov : card.coverageCredit;
+      const creditVal = typeof rawCredit === 'number' && !Number.isNaN(rawCredit)
+        ? Math.max(0, Math.min(1, rawCredit))
+        : (correctVal > 0 ? 1.0 : (wrongVal === 0 ? 0.1 : 0));
+      const viewsVal = Number(card.learningViews) || 0;
+      const rawMult = typeof card.mult === 'number' ? card.mult : Number(card.scoreMultiplier);
+      const multVal = Number.isFinite(rawMult) && rawMult >= 1.0 ? rawMult : 1.0;
 
-  const progressStmt = getStmt(db, `
-    INSERT INTO user_progress (user_id, xp, level, streak_days, last_active_date, weekly_minutes, total_score, cleared_lessons_count, badges_json, history_json, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(user_id) DO UPDATE SET
-      xp = excluded.xp,
-      level = excluded.level,
-      streak_days = excluded.streak_days,
-      last_active_date = excluded.last_active_date,
-      weekly_minutes = excluded.weekly_minutes,
-      total_score = excluded.total_score,
-      cleared_lessons_count = excluded.cleared_lessons_count,
-      badges_json = excluded.badges_json,
-      history_json = excluded.history_json,
-      updated_at = datetime('now')
-  `);
+      batchRows.push([
+        userId, cardId, stageVal, streakVal, correctVal, wrongVal,
+        creditVal, viewsVal, multVal, card.nextDue || null
+      ]);
 
-  const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    if (payload.cards && typeof payload.cards === 'object') {
-      for (const [cardId, card] of Object.entries(payload.cards)) {
-        if (!cardId || typeof card !== 'object') continue;
-        const stageVal = Number(card.stage) || 0;
-        const streakVal = Number(card.streak) || 0;
-        const correctVal = Number(card.correct) || 0;
-        const wrongVal = Number(card.wrong) || 0;
-        const rawCredit = typeof card.cov === 'number' ? card.cov : card.coverageCredit;
-        const creditVal = typeof rawCredit === 'number' && !Number.isNaN(rawCredit)
-          ? Math.max(0, Math.min(1, rawCredit))
-          : (correctVal > 0 ? 1.0 : (wrongVal === 0 ? 0.1 : 0));
-        const viewsVal = Number(card.learningViews) || 0;
-        const rawMult = typeof card.mult === 'number' ? card.mult : Number(card.scoreMultiplier);
-        const multVal = Number.isFinite(rawMult) && rawMult >= 1.0 ? rawMult : 1.0;
+      const prev = mergedCards[cardId];
+      if (mode === 'merge' && prev) {
+        mergedCards[cardId] = {
+          stage: Math.max(prev.stage || 0, stageVal),
+          streak: Math.max(prev.streak || 0, streakVal),
+          correct: Math.max(prev.correct || 0, correctVal),
+          wrong: Math.max(prev.wrong || 0, wrongVal),
+          coverageCredit: Math.max(prev.coverageCredit || 0, creditVal),
+          learningViews: Math.max(prev.learningViews || 0, viewsVal),
+          scoreMultiplier: Math.max(prev.scoreMultiplier || 1.0, multVal),
+          nextDue: card.nextDue || null
+        };
+      } else {
+        mergedCards[cardId] = {
+          stage: stageVal,
+          streak: streakVal,
+          correct: correctVal,
+          wrong: wrongVal,
+          coverageCredit: creditVal,
+          learningViews: viewsVal,
+          scoreMultiplier: multVal,
+          nextDue: card.nextDue || null
+        };
+      }
+    }
+  }
 
-        cardStmt.run(
-          userId,
-          cardId,
-          stageVal,
-          streakVal,
-          correctVal,
-          wrongVal,
-          creditVal,
-          viewsVal,
-          multVal,
-          card.nextDue || null,
-          mode,
-          mode,
-          mode,
-          mode,
-          mode,
-          mode,
-          mode
-        );
+  const computed = computeTotalScoreFromCards(mergedCards);
+  let nextTotalScore = computed.totalScore;
+  const nextClearedLessons = computed.clearedLessonsCount;
+  if (nextTotalScore === 0 && typeof payload.totalScore === 'number' && payload.totalScore > 0) {
+    nextTotalScore = Math.min(MAX_TOTAL_SCORE, Math.round(payload.totalScore));
+  }
 
-        const prev = mergedCards[cardId];
-        if (mode === 'merge' && prev) {
-          mergedCards[cardId] = {
-            stage: Math.max(prev.stage || 0, stageVal),
-            streak: Math.max(prev.streak || 0, streakVal),
-            correct: Math.max(prev.correct || 0, correctVal),
-            wrong: Math.max(prev.wrong || 0, wrongVal),
-            coverageCredit: Math.max(prev.coverageCredit || 0, creditVal),
-            learningViews: Math.max(prev.learningViews || 0, viewsVal),
-            scoreMultiplier: Math.max(prev.scoreMultiplier || 1.0, multVal),
-            nextDue: card.nextDue || null
-          };
-        } else {
-          mergedCards[cardId] = {
-            stage: stageVal,
-            streak: streakVal,
-            correct: correctVal,
-            wrong: wrongVal,
-            coverageCredit: creditVal,
-            learningViews: viewsVal,
-            scoreMultiplier: multVal,
-            nextDue: card.nextDue || null
-          };
+  const nowIso = toMariaDateTime(new Date());
+  const isMerge = mode === 'merge';
+  const isSqlite = db.dialect === 'sqlite';
+
+  await db.transaction(async (tx) => {
+    if (batchRows.length > 0) {
+      if (isSqlite) {
+        const updateClause = isMerge
+          ? `stage = MAX(user_srs_cards.stage, excluded.stage),
+             streak = MAX(user_srs_cards.streak, excluded.streak),
+             correct = MAX(user_srs_cards.correct, excluded.correct),
+             wrong = MAX(user_srs_cards.wrong, excluded.wrong),
+             coverage_credit = MAX(COALESCE(user_srs_cards.coverage_credit, 0), COALESCE(excluded.coverage_credit, 0)),
+             learning_views = MAX(COALESCE(user_srs_cards.learning_views, 0), COALESCE(excluded.learning_views, 0)),
+             score_multiplier = MAX(COALESCE(user_srs_cards.score_multiplier, 1.0), COALESCE(excluded.score_multiplier, 1.0)),
+             next_due = excluded.next_due,
+             updated_at = datetime('now')`
+          : `stage = excluded.stage, streak = excluded.streak, correct = excluded.correct, wrong = excluded.wrong,
+             coverage_credit = excluded.coverage_credit, learning_views = excluded.learning_views,
+             score_multiplier = excluded.score_multiplier, next_due = excluded.next_due, updated_at = datetime('now')`;
+
+        for (const row of batchRows) {
+          await tx.execute(
+            `INSERT INTO user_srs_cards (user_id, card_id, stage, streak, correct, wrong, coverage_credit, learning_views, score_multiplier, next_due, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+             ON CONFLICT(user_id, card_id) DO UPDATE SET ${updateClause}`,
+            row
+          );
+        }
+      } else {
+        const CHUNK_SIZE = 500;
+        const updateClause = isMerge
+          ? `stage = GREATEST(stage, VALUES(stage)),
+             streak = GREATEST(streak, VALUES(streak)),
+             correct = GREATEST(correct, VALUES(correct)),
+             wrong = GREATEST(wrong, VALUES(wrong)),
+             coverage_credit = GREATEST(COALESCE(coverage_credit, 0), COALESCE(VALUES(coverage_credit), 0)),
+             learning_views = GREATEST(COALESCE(learning_views, 0), COALESCE(VALUES(learning_views), 0)),
+             score_multiplier = GREATEST(COALESCE(score_multiplier, 1.0), COALESCE(VALUES(score_multiplier), 1.0)),
+             next_due = VALUES(next_due),
+             updated_at = NOW()`
+          : `stage = VALUES(stage),
+             streak = VALUES(streak),
+             correct = VALUES(correct),
+             wrong = VALUES(wrong),
+             coverage_credit = VALUES(coverage_credit),
+             learning_views = VALUES(learning_views),
+             score_multiplier = VALUES(score_multiplier),
+             next_due = VALUES(next_due),
+             updated_at = NOW()`;
+
+        for (let i = 0; i < batchRows.length; i += CHUNK_SIZE) {
+          const chunk = batchRows.slice(i, i + CHUNK_SIZE);
+          const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())').join(',');
+          await tx.execute(
+            `INSERT INTO user_srs_cards (user_id, card_id, stage, streak, correct, wrong, coverage_credit, learning_views, score_multiplier, next_due, updated_at)
+             VALUES ${placeholders}
+             ON DUPLICATE KEY UPDATE ${updateClause}`,
+            chunk.flat()
+          );
         }
       }
     }
 
-    // Compute authoritative total_score & cleared_lessons_count in memory (eliminates 2 full extra DB scans)
-    const computed = computeTotalScoreFromCards(mergedCards);
-    let nextTotalScore = computed.totalScore;
-    const nextClearedLessons = computed.clearedLessonsCount;
-    if (nextTotalScore === 0 && typeof payload.totalScore === 'number' && payload.totalScore > 0) {
-      nextTotalScore = Math.min(MAX_TOTAL_SCORE, Math.round(payload.totalScore));
-    }
+    const progressSql = isSqlite
+      ? `INSERT INTO user_progress (user_id, xp, level, streak_days, last_active_date, weekly_minutes, total_score, cleared_lessons_count, badges_json, history_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(user_id) DO UPDATE SET
+           xp = excluded.xp, level = excluded.level, streak_days = excluded.streak_days,
+           last_active_date = excluded.last_active_date, weekly_minutes = excluded.weekly_minutes,
+           total_score = excluded.total_score, cleared_lessons_count = excluded.cleared_lessons_count,
+           badges_json = excluded.badges_json, history_json = excluded.history_json, updated_at = datetime('now')`
+      : `INSERT INTO user_progress (user_id, xp, level, streak_days, last_active_date, weekly_minutes, total_score, cleared_lessons_count, badges_json, history_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+         ON DUPLICATE KEY UPDATE
+           xp = VALUES(xp), level = VALUES(level), streak_days = VALUES(streak_days),
+           last_active_date = VALUES(last_active_date), weekly_minutes = VALUES(weekly_minutes),
+           total_score = VALUES(total_score), cleared_lessons_count = VALUES(cleared_lessons_count),
+           badges_json = VALUES(badges_json), history_json = VALUES(history_json), updated_at = NOW()`;
 
-    progressStmt.run(
-      userId,
-      nextXp,
-      nextLevel,
-      nextStreak,
-      nextLastActive,
-      nextWeeklyMinutes,
-      nextTotalScore,
-      nextClearedLessons,
-      JSON.stringify(nextBadges),
-      JSON.stringify(nextHistory)
-    );
-    db.exec('COMMIT');
-
-    return {
-      xp: nextXp,
-      level: nextLevel,
-      streakDays: nextStreak,
-      lastActiveDate: nextLastActive,
-      weeklyMinutes: Number((Number(nextWeeklyMinutes) || 0).toFixed(1)),
-      totalScore: nextTotalScore,
-      clearedLessonsCount: nextClearedLessons,
-      badges: nextBadges,
-      history: nextHistory,
-      cards: mergedCards,
-      updatedAt: nowIso
-    };
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch {}
-    throw err;
-  }
-}
-
-// --- Admin Features ---
-export function getAdminOverview(db) {
-  // Single scan over users + single scan over user_progress (was 5 separate queries)
-  const userStats = getStmt(db, `
-    SELECT
-      SUM(CASE WHEN role IN ('student', 'member') THEN 1 ELSE 0 END) AS totalStudents,
-      SUM(CASE WHEN role IN ('student', 'member') AND is_verified = 1 THEN 1 ELSE 0 END) AS verifiedStudents,
-      SUM(CASE WHEN is_verified = 0 THEN 1 ELSE 0 END) AS pendingStudents
-    FROM users
-  `).get() || {};
-
-  const today = new Date().toISOString().slice(0, 10);
-  const progStats = getStmt(db, `
-    SELECT
-      COALESCE(SUM(xp), 0) AS totalXp,
-      SUM(CASE WHEN last_active_date = ? THEN 1 ELSE 0 END) AS activeToday
-    FROM user_progress
-  `).get(today) || {};
-
-  const topStrugglingCards = getStmt(db, `
-    SELECT card_id, SUM(wrong) as total_wrong, SUM(correct) as total_correct, COUNT(DISTINCT user_id) as student_count
-    FROM user_srs_cards
-    WHERE wrong > 0
-    GROUP BY card_id
-    ORDER BY total_wrong DESC
-    LIMIT 8
-  `).all() || [];
+    await tx.execute(progressSql, [
+      userId, nextXp, nextLevel, nextStreak, nextLastActive, nextWeeklyMinutes,
+      nextTotalScore, nextClearedLessons, JSON.stringify(nextBadges), JSON.stringify(nextHistory)
+    ]);
+  });
 
   return {
-    totalStudents: Number(userStats.totalStudents) || 0,
-    verifiedStudents: Number(userStats.verifiedStudents) || 0,
-    pendingStudents: Number(userStats.pendingStudents) || 0,
-    totalXp: Number(progStats.totalXp) || 0,
-    activeToday: Number(progStats.activeToday) || 0,
+    xp: nextXp,
+    level: nextLevel,
+    streakDays: nextStreak,
+    lastActiveDate: nextLastActive,
+    weeklyMinutes: Number((Number(nextWeeklyMinutes) || 0).toFixed(1)),
+    totalScore: nextTotalScore,
+    clearedLessonsCount: nextClearedLessons,
+    badges: nextBadges,
+    history: nextHistory,
+    cards: mergedCards,
+    updatedAt: nowIso
+  };
+}
+
+// --- Admin & Teacher Analytics ---
+
+export async function getAdminOverview(db) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [userStats, progStats, topStrugglingCards] = await Promise.all([
+    db.queryOne(`
+      SELECT
+        SUM(CASE WHEN role IN ('student', 'member') THEN 1 ELSE 0 END) AS totalStudents,
+        SUM(CASE WHEN role IN ('student', 'member') AND is_verified = 1 THEN 1 ELSE 0 END) AS verifiedStudents,
+        SUM(CASE WHEN is_verified = 0 THEN 1 ELSE 0 END) AS pendingStudents
+      FROM users
+    `),
+    db.queryOne(`
+      SELECT
+        COALESCE(SUM(xp), 0) AS totalXp,
+        SUM(CASE WHEN last_active_date = ? THEN 1 ELSE 0 END) AS activeToday
+      FROM user_progress
+    `, [today]),
+    db.queryAll(`
+      SELECT card_id, SUM(wrong) AS total_wrong, SUM(correct) AS total_correct, COUNT(DISTINCT user_id) AS student_count
+      FROM user_srs_cards
+      WHERE wrong > 0
+      GROUP BY card_id
+      ORDER BY total_wrong DESC
+      LIMIT 8
+    `)
+  ]);
+
+  return {
+    totalStudents: Number(userStats?.totalStudents) || 0,
+    verifiedStudents: Number(userStats?.verifiedStudents) || 0,
+    pendingStudents: Number(userStats?.pendingStudents) || 0,
+    totalXp: Number(progStats?.totalXp) || 0,
+    activeToday: Number(progStats?.activeToday) || 0,
     topStrugglingCards
   };
 }
 
 // List users for Admin (all roles) or Teacher (students only, private emails masked)
-export function getAdminStudentsList(db, { search = '', limit = 50, offset = 0, studentsOnly = false } = {}) {
+export async function getAdminStudentsList(db, { search = '', limit = 50, offset = 0, studentsOnly = false } = {}) {
+  const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+  const safeOffset = Math.max(0, Number(offset) || 0);
   const baseSelect = `
-    SELECT 
+    SELECT
       u.id, u.email, u.nickname, u.role, u.membership_tier, u.avatar_emoji, u.is_verified, u.is_active, u.created_at,
       p.xp, p.level, p.streak_days, p.last_active_date, p.weekly_minutes,
       COALESCE(sc.mastered_cards, 0) AS mastered_cards,
@@ -797,16 +952,23 @@ export function getAdminStudentsList(db, { search = '', limit = 50, offset = 0, 
   let rows;
   if (search) {
     const term = `%${search.toLowerCase()}%`;
-    // Teachers search by public nickname only so private student emails cannot be probed via search
-    const whereClause = studentsOnly
-      ? `WHERE ${roleClause} AND LOWER(u.nickname) LIKE ?`
-      : `WHERE LOWER(u.email) LIKE ? OR LOWER(u.nickname) LIKE ?`;
-    rows = studentsOnly
-      ? getStmt(db, `${baseSelect} ${whereClause} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`).all(term, limit, offset)
-      : getStmt(db, `${baseSelect} ${whereClause} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`).all(term, term, limit, offset);
+    if (studentsOnly) {
+      rows = await db.queryAll(
+        `${baseSelect} WHERE ${roleClause} AND LOWER(u.nickname) LIKE ? ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
+        [term, safeLimit, safeOffset]
+      );
+    } else {
+      rows = await db.queryAll(
+        `${baseSelect} WHERE LOWER(u.email) LIKE ? OR LOWER(u.nickname) LIKE ? ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
+        [term, term, safeLimit, safeOffset]
+      );
+    }
   } else {
     const whereClause = roleClause ? `WHERE ${roleClause}` : '';
-    rows = getStmt(db, `${baseSelect} ${whereClause} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`).all(limit, offset);
+    rows = await db.queryAll(
+      `${baseSelect} ${whereClause} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
+      [safeLimit, safeOffset]
+    );
   }
 
   if (studentsOnly) {
@@ -816,21 +978,26 @@ export function getAdminStudentsList(db, { search = '', limit = 50, offset = 0, 
 }
 
 // Fetch detailed progress and SRS breakdown for one student (enforces teacher student-only scope & privacy)
-export function getStudentDetailForAdmin(db, studentId, { studentsOnly = false } = {}) {
-  const user = getStmt(db, 'SELECT id, email, nickname, role, membership_tier, avatar_emoji, bio, is_verified, is_active, created_at FROM users WHERE id = ?').get(studentId);
+export async function getStudentDetailForAdmin(db, studentId, { studentsOnly = false } = {}) {
+  const user = await db.queryOne(
+    'SELECT id, email, nickname, role, membership_tier, avatar_emoji, bio, is_verified, is_active, created_at FROM users WHERE id = ?',
+    [studentId]
+  );
   if (!user) return null;
   if (studentsOnly && user.role !== 'student' && user.role !== 'member') {
     return { forbidden: true };
   }
   const safeStudent = studentsOnly ? { ...user, email: null } : user;
 
-  const progress = getUserPrivateProgress(db, studentId);
-  const cardsList = getStmt(db, `
-    SELECT card_id, stage, streak, correct, wrong, next_due, updated_at
-    FROM user_srs_cards
-    WHERE user_id = ?
-    ORDER BY wrong DESC, stage ASC
-  `).all(studentId) || [];
+  const [progress, cardsList] = await Promise.all([
+    getUserPrivateProgress(db, studentId),
+    db.queryAll(`
+      SELECT card_id, stage, streak, correct, wrong, next_due, updated_at
+      FROM user_srs_cards
+      WHERE user_id = ?
+      ORDER BY wrong DESC, stage ASC
+    `, [studentId])
+  ]);
 
   return {
     student: safeStudent,
@@ -882,7 +1049,7 @@ function clampNonNegInt(val, max = 1000000) {
 }
 
 // Validate and persist a user activity event (app_open, login, or drill_complete)
-export function insertActivityLog(db, entry = {}) {
+export async function insertActivityLog(db, entry = {}) {
   const userId = String(entry.userId || '').trim();
   const eventType = String(entry.eventType || '').trim();
   if (!userId || !ALLOWED_ACTIVITY_EVENTS.has(eventType)) {
@@ -902,8 +1069,8 @@ export function insertActivityLog(db, entry = {}) {
   if (Array.isArray(entry.lessons)) {
     const cleaned = entry.lessons
       .slice(0, 30)
-      .map(v => (v === 'all' ? 'all' : Number(v)))
-      .filter(v => v === 'all' || (Number.isInteger(v) && v >= 1 && v <= 25));
+      .map((v) => (v === 'all' ? 'all' : Number(v)))
+      .filter((v) => v === 'all' || (Number.isInteger(v) && v >= 1 && v <= 25));
     lessonsJson = JSON.stringify(cleaned);
   } else if (typeof entry.lessonsJson === 'string' && entry.lessonsJson.length <= 256) {
     lessonsJson = entry.lessonsJson;
@@ -915,33 +1082,21 @@ export function insertActivityLog(db, entry = {}) {
   const wrongCount = clampNonNegInt(entry.wrongCount, 5000);
   const xpEarned = clampNonNegInt(entry.xpEarned, 100000);
 
-  const result = getStmt(db, `
+  const result = await db.execute(`
     INSERT INTO user_activity_logs (
       user_id, event_type, occurred_at, local_hour, local_dow, timezone,
       session_type, drill_mode, input_format, lessons_json,
       duration_sec, cards_reviewed, correct_count, wrong_count, xp_earned
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    userId,
-    eventType,
-    occurredAt,
-    localHour,
-    localDow,
-    timezone,
-    sessionType,
-    drillMode,
-    inputFormat,
-    lessonsJson,
-    durationSec,
-    cardsReviewed,
-    correctCount,
-    wrongCount,
-    xpEarned
-  );
+  `, [
+    userId, eventType, occurredAt, localHour, localDow, timezone,
+    sessionType, drillMode, inputFormat, lessonsJson,
+    durationSec, cardsReviewed, correctCount, wrongCount, xpEarned
+  ]);
 
   return {
-    id: Number(result.lastInsertRowid),
+    id: Number(result.insertId),
     userId,
     eventType,
     occurredAt,
@@ -952,9 +1107,10 @@ export function insertActivityLog(db, entry = {}) {
 }
 
 // Fetch recent activity logs for a user within the past N days
-export function getRecentActivityLogs(db, userId, days = 30, limit = 500) {
+export async function getRecentActivityLogs(db, userId, days = 30, limit = 500) {
   const cutoff = new Date(Date.now() - Math.max(1, Number(days) || 30) * 24 * 60 * 60 * 1000).toISOString();
-  return getStmt(db, `
+  const safeLimit = Math.max(1, Math.min(2000, Number(limit) || 500));
+  return await db.queryAll(`
     SELECT
       id, event_type, occurred_at, local_hour, local_dow, timezone,
       session_type, drill_mode, input_format, lessons_json,
@@ -963,63 +1119,66 @@ export function getRecentActivityLogs(db, userId, days = 30, limit = 500) {
     WHERE user_id = ? AND occurred_at >= ?
     ORDER BY occurred_at DESC
     LIMIT ?
-  `).all(userId, cutoff, limit) || [];
+  `, [userId, cutoff, safeLimit]);
 }
 
 // Fetch raw SRS card rows for a single user
-export function getUserSrsCards(db, userId) {
-  return getStmt(db, `
+export async function getUserSrsCards(db, userId) {
+  return await db.queryAll(`
     SELECT card_id, stage, streak, correct, wrong, next_due, updated_at
     FROM user_srs_cards
     WHERE user_id = ?
-  `).all(userId) || [];
+  `, [userId]);
 }
 
 // Retrieve cached AI Advisor report for a user and locale
-export function getAdvisorCache(db, userId, locale = 'id') {
+export async function getAdvisorCache(db, userId, locale = 'id') {
   const normLocale = locale === 'en' ? 'en' : 'id';
-  return getStmt(db, `
+  return await db.queryOne(`
     SELECT user_id, locale, data_fingerprint, advice_json, model, source, created_at
     FROM ai_advisor_cache
     WHERE user_id = ? AND locale = ?
-  `).get(userId, normLocale) || null;
+  `, [userId, normLocale]);
 }
 
 // Insert or update cached AI Advisor report for a user and locale
-export function upsertAdvisorCache(db, { userId, locale = 'id', dataFingerprint, adviceJson, model, source, createdAt }) {
+export async function upsertAdvisorCache(db, { userId, locale = 'id', dataFingerprint, adviceJson, model, source, createdAt }) {
   const normLocale = locale === 'en' ? 'en' : 'id';
   const ts = createdAt || new Date().toISOString();
   const payloadStr = typeof adviceJson === 'string' ? adviceJson : JSON.stringify(adviceJson);
-  getStmt(db, `
-    INSERT INTO ai_advisor_cache (user_id, locale, data_fingerprint, advice_json, model, source, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(user_id, locale) DO UPDATE SET
-      data_fingerprint = excluded.data_fingerprint,
-      advice_json = excluded.advice_json,
-      model = excluded.model,
-      source = excluded.source,
-      created_at = excluded.created_at
-  `).run(userId, normLocale, dataFingerprint, payloadStr, model, source, ts);
+  const sql = db.dialect === 'sqlite'
+    ? `INSERT INTO ai_advisor_cache (user_id, locale, data_fingerprint, advice_json, model, source, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, locale) DO UPDATE SET
+         data_fingerprint = excluded.data_fingerprint, advice_json = excluded.advice_json,
+         model = excluded.model, source = excluded.source, created_at = excluded.created_at`
+    : `INSERT INTO ai_advisor_cache (user_id, locale, data_fingerprint, advice_json, model, source, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         data_fingerprint = VALUES(data_fingerprint), advice_json = VALUES(advice_json),
+         model = VALUES(model), source = VALUES(source), created_at = VALUES(created_at)`;
+  await db.execute(sql, [userId, normLocale, dataFingerprint, payloadStr, model, source, ts]);
 }
 
 // Return today's AI Advisor generation count for a user
-export function getAdvisorDailyUsage(db, userId, usageDate) {
-  const row = getStmt(db, `
+export async function getAdvisorDailyUsage(db, userId, usageDate) {
+  const row = await db.queryOne(`
     SELECT count FROM ai_advisor_daily_usage
     WHERE user_id = ? AND usage_date = ?
-  `).get(userId, usageDate);
+  `, [userId, usageDate]);
   return row ? Number(row.count) || 0 : 0;
 }
 
 // Atomically increment and return today's AI Advisor generation count
-export function incrementAdvisorDailyUsage(db, userId, usageDate, nowIso) {
+export async function incrementAdvisorDailyUsage(db, userId, usageDate, nowIso) {
   const ts = nowIso || new Date().toISOString();
-  getStmt(db, `
-    INSERT INTO ai_advisor_daily_usage (user_id, usage_date, count, updated_at)
-    VALUES (?, ?, 1, ?)
-    ON CONFLICT(user_id, usage_date) DO UPDATE SET
-      count = count + 1,
-      updated_at = excluded.updated_at
-  `).run(userId, usageDate, ts);
-  return getAdvisorDailyUsage(db, userId, usageDate);
+  const sql = db.dialect === 'sqlite'
+    ? `INSERT INTO ai_advisor_daily_usage (user_id, usage_date, count, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(user_id, usage_date) DO UPDATE SET count = count + 1, updated_at = excluded.updated_at`
+    : `INSERT INTO ai_advisor_daily_usage (user_id, usage_date, count, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON DUPLICATE KEY UPDATE count = count + 1, updated_at = VALUES(updated_at)`;
+  await db.execute(sql, [userId, usageDate, ts]);
+  return await getAdvisorDailyUsage(db, userId, usageDate);
 }

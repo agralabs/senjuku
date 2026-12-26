@@ -25,7 +25,7 @@ export async function handleApiRequest(req, res, parsedUrl, customDb = null, dep
   const pathname = parsedUrl.pathname;
   if (!pathname.startsWith('/api/')) return false;
 
-  const db = customDb || getDb();
+  const db = customDb || await getDb();
   const method = req.method.toUpperCase();
   const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local';
   const ctx = { req, res, parsedUrl, method, pathname, db, clientIp, deps };
